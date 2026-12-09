@@ -1,5 +1,5 @@
 ---
-status: "部分已實作"
+status: "已實作"
 ---
 
 # PRD: 第一版轉接器：Claude Code 與 Codex 的純文字對話
@@ -83,9 +83,9 @@ status: "部分已實作"
 - [x] Converse body 含一段特殊字串時，轉接器自己寫的 stderr 不含這段字串，有沒有 `--debug` 都一樣。
 - [x] 真的 CLI：Floci（`cli` 後端合併前用 floci-io/floci#10593 的分支）以原生模式啟動、`cli` 後端指向這支程式，`claude` 與 `codex` 各跑一次。boto3 `converse` 回 200 且 `output.message.content[0].text` 不是空的；`converse_stream` 收到至少一個 `contentBlockDelta` 與一個 `messageStop`。驗收紀錄寫下兩支 CLI 的版本。
 - [x] 真的 CLI 多輪：第一輪請模型記住一個數字，第二輪問那個數字，回答包含它。
-- [ ] GitHub Release 有 macOS 與 Linux、amd64 與 arm64 共四個執行檔，以及 checksum 檔。在沒有安裝 Go 與 Python 的 macOS 上，下載後可以直接執行 `agent-cli-adapters --version`。
+- [x] GitHub Release 有 macOS 與 Linux、amd64 與 arm64 共四個執行檔，以及 checksum 檔。在沒有安裝 Go 與 Python 的 macOS 上，下載後可以直接執行 `agent-cli-adapters --version`。
 
-實作進度（2026-12-09）：除了 GitHub Release 那一條，其他都已完成。release workflow 已經改好，GoReleaser 在本機用 `--snapshot` 建置過；這個 repo 的 GitHub Actions 因為帳號付款問題無法啟動，第一次真的發版時再驗。真的 CLI 的驗收用 Claude Code 2.1.337、codex-cli 0.170.0，Floci 用 floci-io/floci#10593 的 `45085fa94`。
+實作進度：2026-12-09 全部完成。v0.1.0 的 GitHub Release 有四個平台的壓縮檔與 `checksums.txt`，下載 macOS arm64 那份、核對 checksum 後，在 `PATH` 沒有 Go 的環境直接執行 `--version` 印出 `agent-cli-adapters 0.1.0`。這一版因為 GitHub Actions 的帳號付款問題，在本機照 `release.yml` 的步驟手動發，workflow 本身還沒在 Actions 上跑過。真的 CLI 的驗收用 Claude Code 2.1.337、codex-cli 0.170.0，Floci 用 floci-io/floci#10593 的 `45085fa94`。
 
 ## 6. 開放問題
 - 無，以下兩點已經實測定案。
