@@ -1,0 +1,8 @@
+# docker/Dockerfile needs only the Go module and its source.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+**/*_test.go
+**/testdata/
