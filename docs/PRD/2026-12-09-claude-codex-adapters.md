@@ -33,17 +33,19 @@ status: "草稿"
 | 任一子指令 | Converse body 帶 `toolConfig`、`image`、`document`、`outputConfig` 或非空的 `additionalModelRequestFields` | 印 `validation` 錯誤，訊息指出是哪個欄位、這一版不支援 | 不啟動 CLI |
 | 任一子指令 | 訊息的 role 不是 `user` 或 `assistant`，或最後一則不是 `user` | 印 `validation` 錯誤 | 不啟動 CLI |
 | `claude` 子指令 | 型號 ID 是 Claude 型號，可以帶跨區前綴、`anthropic.` 前綴與版本後綴（例如 `-v1:0`） | 換算成 CLI 型號交給 `claude`；有 `--model` 參數時改用參數的值 | 型號 ID 認不出來、又沒有 `--model`：印 `validation` 錯誤 |
-| `codex` 子指令 | 型號 ID 是 `openai.` 前綴加 CLI 型號名稱，可以帶跨區前綴 | 去掉前綴交給 `codex exec`；有 `--model` 參數時改用參數的值 | 同上 |
-| 任一子指令 | Converse body 有 `system`，或有多則訊息（歷史） | 系統提示交給 CLI 的系統指示（Claude Code 寫成工作目錄裡的檔案、用 `--system-prompt-file` 交；Codex 用 `-c developer_instructions`）；整段對話攤平成一份對話稿，從 stdin 交給 CLI。**提示詞不放在指令參數裡** | 無 |
+| `codex` 子指令 | 型號 ID 是 `openai.` 前綴加 CLI 型號名稱，可以帶跨區前綴 | 去掉前綴，開 thread 時交給 `codex app-server`；有 `--model` 參數時改用參數的值 | 同上 |
+| 任一子指令 | Converse body 有 `system`，或有多則訊息（歷史） | 系統提示交給 CLI 的系統指示（Claude Code 寫成工作目錄裡的檔案、用 `--system-prompt-file` 交；Codex 放在開 thread 時的 `baseInstructions`）；整段對話攤平成一份對話稿，Claude Code 從 stdin 交，Codex 放在開 turn 時的 `input`。**提示詞不放在指令參數裡** | 無 |
 | 任一子指令 | CLI 回報型號不存在或沒有權限使用 | 印 `validation` 錯誤，訊息寫出交給 CLI 的型號與換算前的型號 ID | 無 |
-| 任一子指令 | 啟動 CLI | 環境變數從空的開始組，只放 `PATH`、`HOME`、`USER`、`LOGNAME`、`LANG`、`LC_*`、`TMPDIR`、`TZ`，加上參數指定的 CLI 設定資料夾；工作目錄用 Floci 給的暫存資料夾；Claude Code 關掉內建工具、不讀設定檔、不保存對話；Codex 用唯讀 sandbox、不保存對話 | 環境裡有 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 也不傳給 CLI，確保用的是訂閱登入 |
+| 任一子指令 | 啟動 CLI | 環境變數從空的開始組，只放 `PATH`、`HOME`、`USER`、`LOGNAME`、`LANG`、`LC_*`、`TMPDIR`、`TZ`，加上參數指定的 CLI 設定資料夾；工作目錄用 Floci 給的暫存資料夾；Claude Code 關掉內建工具、不讀設定檔、不載入 MCP 伺服器、不保存對話；Codex 用 `codex app-server`，thread 設成 ephemeral、唯讀 sandbox、不詢問核准，關掉 shell 工具、plugins、apps、hooks、skills，不讀工作目錄的 `AGENTS.md` | 環境裡有 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 也不傳給 CLI，確保用的是訂閱登入 |
 | `claude` 子指令、`ConverseStream` | Claude Code 逐段輸出回答 | 每收到一段就印一個 `contentBlockDelta`，不等 CLI 結束 | 無 |
-| `codex` 子指令、`ConverseStream` | `codex exec --json` 只在 `item.completed` 給完整答案，沒有逐段輸出 | 收到完整答案時印一個 `contentBlockDelta` | 無 |
+| `codex` 子指令、`ConverseStream` | app-server 逐段送出 `item/agentMessage/delta` | 每收到一段就印一個 `contentBlockDelta`，不等 turn 結束 | 無 |
+| `codex` 子指令 | 啟動 `codex app-server` 之前 | 讀 `CODEX_HOME`（預設 `~/.codex`，可以用 `--codex-home` 指定）裡的 `config.toml`，**只讀不改**；裡面每一個 MCP 伺服器都用 `-c mcp_servers.<name>.enabled=false` 關掉，送給模型的請求裡只有轉接器給的內容 | `config.toml` 讀不到或解析失敗：印 `internal` 錯誤，不啟動 Codex。沒有 `config.toml`：照常啟動 |
+| `codex` 子指令 | app-server 送來要轉接器回應的請求（例如要求核准） | 一律回 JSON-RPC 錯誤，不核准任何動作 | 無 |
 | 任一 operation | CLI 正常結束 | 印 `messageStop`（`end_turn`）；CLI 有回報 token 用量就印 `metadata.usage` | CLI 沒回報用量：不印 `metadata`，由 Floci 補 0 |
-| `codex` 子指令 | CLI 印出「Reconnecting... n/5」這類會自己重試的錯誤 | 不當成失敗，繼續等 | 訊息含 401：見下面未登入那一列 |
-| 任一子指令 | CLI 回報額度用完 | 印 `throttling` 錯誤，CLI 有給重置時間就寫進訊息 | 已經印過內容事件：照樣印錯誤，由 Floci 轉成串流例外。兩支 CLI 額度用完時的實際輸出都還沒看過，先比對用量上限、rate limit、429 這類字樣，遇到時補進測試 |
-| 任一子指令 | CLI 回報沒有登入或登入失效 | 印 `accessDenied`，訊息寫明要先在同一台機器登入哪一支 CLI | Codex 遇到 401 會先重試約 10 次、十幾秒以上才放棄：轉接器**第一次看到 401 就結束 `codex`**，不等它重試完 |
-| 任一子指令 | CLI 回報輸入太長 | 印 `validation`，訊息含 `Input is too long for requested model.` | 實際輸出還沒看過，同額度用完那一列的做法 |
+| `codex` 子指令 | app-server 送出 `willRetry` 是 true 的 `error` 通知（它會自己重試） | 不當成失敗，繼續等 | `codexErrorInfo` 是 `unauthorized`：見下面未登入那一列 |
+| 任一子指令 | CLI 回報額度用完 | 印 `throttling` 錯誤，CLI 有給重置時間就寫進訊息 | 已經印過內容事件：照樣印錯誤，由 Floci 轉成串流例外。Codex 看 `codexErrorInfo` 是不是 `usageLimitExceeded` 或 `rateLimitExceeded`；Claude Code 比對用量上限、rate limit、429 這類字樣。兩支 CLI 額度用完時的實際輸出都還沒看過，遇到時補進測試 |
+| 任一子指令 | CLI 回報沒有登入或登入失效 | 印 `accessDenied`，訊息寫明要先在同一台機器登入哪一支 CLI | Codex 遇到 401 會先重試約 10 次、十幾秒以上才放棄（`codex exec` 實測）：轉接器**第一次看到 `unauthorized` 就結束 `codex`**，不等它重試完 |
+| 任一子指令 | CLI 回報輸入太長 | 印 `validation`，訊息含 `Input is too long for requested model.` | Codex 看 `codexErrorInfo` 是不是 `contextWindowExceeded`；Claude Code 比對 `prompt is too long`、`context window` 這類字樣。實際輸出還沒看過，遇到時補進測試 |
 | 任一子指令 | 找不到 CLI 執行檔 | 印 `unavailable`，訊息寫明在 `PATH` 找不到哪一支、可以用哪個參數指定路徑 | 不重試 |
 | 任一子指令 | CLI 以其他原因失敗（非 0 結束、輸出無法解析） | 印 `modelError`，訊息只寫 CLI 名稱、結束碼與失敗分類，**不放 CLI 的原始 stderr** | 帶 `--debug` 時才把 CLI 的 stderr 轉到轉接器的 stderr |
 | CLI 執行中 | 轉接器收到 SIGTERM（Floci 逾時或呼叫端斷線） | 對 CLI 的整個程序群組送 SIGTERM，1.5 秒內沒結束就送 SIGKILL，然後退出，不留下任何 CLI 程序 | 轉接器自己被 SIGKILL：由 Floci 結束它看過的子程序 |
@@ -71,8 +73,10 @@ status: "草稿"
 - [ ] `protocolVersion` 是 2 的轉接請求：stdout 只有一行 `validation` 錯誤，訊息含 `protocolVersion`。
 - [ ] 假 CLI 模擬額度用完、未登入、輸入太長、其他失敗時，stdout 的錯誤種類依序是 `throttling`、`accessDenied`、`validation`（訊息含 `Input is too long for requested model.`）、`modelError`。
 - [ ] 找不到 CLI 執行檔時，stdout 的錯誤種類是 `unavailable`。
-- [ ] 假的 `codex` 印出一行帶 401 的「Reconnecting」錯誤後卡住不動：轉接器在 1 秒內印出 `accessDenied`，假 CLI 已經結束。
-- [ ] 系統提示有交給 CLI：假 CLI 收到的 Claude Code 系統提示檔、Codex 的 `developer_instructions` 內容與 Converse body 的 `system` 相同。
+- [ ] 假的 `codex app-server` 送出一則 `codexErrorInfo` 是 `unauthorized`、`willRetry` 是 true 的 `error` 通知後卡住不動：轉接器在 1 秒內印出 `accessDenied`，假 CLI 已經結束。
+- [ ] 系統提示有交給 CLI：假 CLI 收到的 Claude Code 系統提示檔、Codex 開 thread 時的 `baseInstructions`，內容與 Converse body 的 `system` 相同。
+- [ ] 假的 `codex app-server` 收到的啟動參數裡，`CODEX_HOME/config.toml` 列出的每一個 MCP 伺服器都有對應的 `enabled=false`；`config.toml` 解析失敗時 stdout 是 `internal` 錯誤，假 CLI 沒有被執行。
+- [ ] 真的 Codex：`config.toml` 設一個啟動時會寫標記檔的 MCP 伺服器，經轉接器跑完一個請求後，標記檔不存在，而且 `config.toml` 的內容沒有被改動。
 - [ ] 送出 SIGTERM 後 2 秒內，轉接器、假 CLI 與假 CLI 開的子程序都已經結束。
 - [ ] 環境裡有 `ANTHROPIC_API_KEY` 與 `OPENAI_API_KEY` 時，假 CLI 收到的環境沒有這兩個變數。
 - [ ] 假 CLI 印出自己的參數，裡面不含訊息的文字。
@@ -82,4 +86,4 @@ status: "草稿"
 - [ ] GitHub Release 有 macOS 與 Linux、amd64 與 arm64 共四個執行檔，以及 checksum 檔。在沒有安裝 Go 與 Python 的 macOS 上，下載後可以直接執行 `agent-cli-adapters --version`。
 
 ## 6. 開放問題
-- 無。`codex exec` 的行為已經用 codex-cli 0.170.0 實測：`--json` 的事件、`-c developer_instructions` 當系統提示、未登入時的重試。
+- `-c mcp_servers.<name>.enabled=false` 能不能讓 `codex app-server` 不啟動那個 MCP 伺服器，還沒實測（`app-server` 沒有 `codex exec` 的 `--ignore-user-config`）。寫 spec 前用真的 Codex 驗證；無效的話，改成轉接器預設用專用的 `CODEX_HOME`，使用者在裡面另外登入一次。
