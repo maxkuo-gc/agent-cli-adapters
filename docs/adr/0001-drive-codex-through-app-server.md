@@ -9,7 +9,7 @@ notes: "程式量約是 exec 做法的兩倍；app-server 沒有 --ignore-user-c
 
 ## Context and Problem Statement
 
-Codex CLI 有兩種可以從程式驅動的模式：`codex exec --json` 跑一次就結束，在 stdout 印事件；`codex app-server` 在 stdin 與 stdout 上講 JSON-RPC，能開 thread、開 turn、收逐段的通知。Codex 轉接器要回答 Converse 與 ConverseStream（[PRD](../PRD/2026-12-09-claude-codex-adapters.md)），該驅動哪一種？
+Codex CLI 有兩種可以從程式驅動的模式：`codex exec --json` 跑一次就結束，在 stdout 印事件；`codex app-server` 在 stdin 與 stdout 上講 JSON-RPC，能開 thread、開 turn、收逐段的通知。Codex 轉接器要回答 Converse 與 ConverseStream（[PRD](../PRD/__ARCHIVED__/2026-12-09-claude-codex-adapters.md)），該驅動哪一種？
 
 ## Decision Drivers
 
