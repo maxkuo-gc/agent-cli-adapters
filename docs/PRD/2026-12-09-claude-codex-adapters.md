@@ -1,5 +1,5 @@
 ---
-status: "草稿"
+status: "已確認"
 ---
 
 # PRD: 第一版轉接器：Claude Code 與 Codex 的純文字對話
