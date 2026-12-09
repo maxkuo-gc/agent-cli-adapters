@@ -1,24 +1,24 @@
 <!--
-標題：<type>(<scope>): <subject>，有票號時加在最前面：<票號>: <type>(<scope>): <subject>
-英文、祈使句、不加句號。格式見 generate-pr-message skill。
+Title: <type>(<scope>): <subject>
+English, imperative mood, no trailing period. See the generate-pr-message skill.
 -->
 
-## 關聯
+## Related
 
-<!-- 票號、PRD、相關 PR。沒有就寫「無」。 -->
+<!-- Issues, PRDs, related PRs. Write "None" if there are none. -->
 
-## 改了什麼
+## What changed
 
-<!-- 第一行一句話講這支 PR 做什麼。變更複雜時，後面再補 reviewer 需要知道的細節。 -->
+<!-- First line: one sentence on what this PR does. For complex changes, add what a reviewer needs to know. -->
 
-## 怎麼驗證的
+## How it was verified
 
-<!-- 實際跑過的指令與結果。只有部署後才驗得到的（權限、外部服務、冷啟動），寫明驗了沒有。 -->
+<!-- Commands you actually ran and their results. Say whether checks that need the real CLIs (`make acceptance`) were run. -->
 
 - [ ] `make check`
-- [ ] 單元測試
-- [ ] 需要部署後才驗得到的項目已列在「需要注意」，merge 部署後補驗
+- [ ] Unit tests
+- [ ] `make acceptance` against the real CLIs, if the change touches CLI flags, CLI output parsing, or the Floci protocol
 
-## 需要注意
+## Notes
 
-<!-- migration、設定或環境變數變更、外部契約變更、部署順序。沒有就寫「無」。 -->
+<!-- Changes to flags, the Floci protocol, or supported CLI versions. Write "None" if there are none. -->

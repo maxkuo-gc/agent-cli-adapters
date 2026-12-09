@@ -34,16 +34,16 @@ git diff "$BASE"...HEAD
 專案有票號系統時加在最前面：`<票號>: <type>(<scope>): <subject>`。票號從分支名或 commit 訊息找；找不到就問一次，不要編。專案沒有票號系統就不加，也不用問。
 
 - type 與 scope 的規則同 `conventional-commits`。
-- 英文、祈使句、不加句號。只有專有的業務名詞可以用中文。
+- 英文、祈使句、不加句號。
 
 ## 3. 描述
 
-照 `.github/pull_request_template.md` 的欄位寫，中文。
+照 `.github/pull_request_template.md` 的欄位寫，**英文**。這個 repo 是公開的，PR 描述的語言與不能出現的內容（客戶名稱、本機路徑、內部連結、錄下來的真實 CLI 輸出）都照 `.rulesync/rules/open-source.md`。
 
 - **第一行一句話講這支 PR 做什麼。** 變更複雜時，後面再補 reviewer 需要的細節：為什麼這樣改、取捨、沒做的部分。
-- 「怎麼驗證的」只寫實際跑過的指令與結果。只有部署後才驗得到的（權限、外部服務、冷啟動）寫明驗了沒有。
+- 「How it was verified」只寫實際跑過的指令與結果。假的 CLI 抓不到的（真的 CLI 的旗標、輸出格式、登入）寫明有沒有跑 `make acceptance`。
 - 證據很長（測試輸出、評測數字、截圖）時，描述只寫結論，完整證據另外貼成 PR 留言。
-- 「需要注意」寫 migration、設定或環境變數變更、外部契約變更、部署順序。沒有就寫「無」。
+- 「Notes」寫旗標、Floci 協定、支援的 CLI 版本有沒有變。沒有就寫 `None`。
 - 範本的 checkbox 依實際做過的勾，沒做的不要勾。
 - 不用 emoji。不確定的內容不要寫成事實，以 diff 為準。
 
