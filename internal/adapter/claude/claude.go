@@ -27,6 +27,9 @@ var info = adapter.Info{Name: "claude", DisplayName: "Claude Code", Family: "Cla
 // versionSuffix is the Bedrock version suffix of a Claude model ID, such as -v1:0.
 var versionSuffix = regexp.MustCompile(`-v\d+(:\d+)*$`)
 
+// status429 matches 429 as a number of its own, not inside a request ID.
+var status429 = regexp.MustCompile(`(^|[^0-9])429([^0-9]|$)`)
+
 // systemPromptFile is written in the run directory and passed with
 // --system-prompt-file.
 const systemPromptFile = "system.txt"
@@ -166,6 +169,7 @@ type reader struct {
 	out       *protocol.Writer
 	started   time.Time
 	rateLimit rateLimitInfo
+	wroteText bool
 }
 
 func (r *reader) read(ctx context.Context, p *proc.Process) error {
@@ -205,7 +209,10 @@ func (r *reader) read(ctx context.Context, p *proc.Process) error {
 // handle processes one stdout line and reports whether the answer is complete.
 func (r *reader) handle(ctx context.Context, p *proc.Process, line []byte, lineNumber int) (bool, error) {
 	var l streamLine
-	if err := json.Unmarshal(line, &l); err != nil {
+	// A field of an unexpected type leaves the others decoded; only a line
+	// that is not JSON at all is skipped.
+	var typeErr *json.UnmarshalTypeError
+	if err := json.Unmarshal(line, &l); err != nil && !errors.As(err, &typeErr) {
 		r.req.Logger.LogAttrs(ctx, slog.LevelWarn, "cli_output_unparsable",
 			slog.String("cli", info.Name), slog.Int("line_number", lineNumber))
 		return false, nil
@@ -214,6 +221,7 @@ func (r *reader) handle(ctx context.Context, p *proc.Process, line []byte, lineN
 	case "stream_event":
 		if l.Event != nil && l.Event.Type == "content_block_delta" &&
 			l.Event.Delta.Type == "text_delta" && l.Event.Delta.Text != "" {
+			r.wroteText = true
 			return false, r.out.TextDelta(l.Event.Delta.Text)
 		}
 	case "rate_limit_event":
@@ -229,6 +237,13 @@ func (r *reader) handle(ctx context.Context, p *proc.Process, line []byte, lineN
 			exitCode, exited := exitCodeIfExited(p)
 			adapter.LogFailed(ctx, r.req.Logger, info, e, exitCode, exited)
 			return true, r.out.Fail(e)
+		}
+		// If the partial messages stopped arriving in a later version, the
+		// answer would otherwise be silently empty.
+		if !r.wroteText && l.Result != "" {
+			if err := r.out.TextDelta(l.Result); err != nil {
+				return true, err
+			}
 		}
 		return true, r.finish(ctx, l.Usage)
 	}
@@ -262,7 +277,7 @@ func (r *reader) classify(text string) *protocol.Error {
 		return adapter.ModelUnavailable(info, r.req)
 	case containsAny(lower, "prompt is too long", "context window", "context length", "too many tokens"):
 		return adapter.InputTooLong()
-	case containsAny(lower, "usage limit", "rate limit", "rate_limit", "429"), r.rateLimit.Status == "rejected":
+	case containsAny(lower, "usage limit", "rate limit", "rate_limit"), status429.MatchString(lower), r.rateLimit.Status == "rejected":
 		return adapter.Throttled(info, r.resetsAt())
 	}
 	return nil

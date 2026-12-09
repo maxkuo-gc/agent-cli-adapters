@@ -6,14 +6,18 @@
 package claude_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/adapter/claude"
+	"github.com/maxkuo-gc/agent-cli-adapters/internal/cli"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/conformance"
 )
 
@@ -191,4 +195,104 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestFailureTextClassification(t *testing.T) {
+	tests := []struct {
+		text, kind string
+	}{
+		{"Not logged in · Please run /login", "accessDenied"},
+		{"Failed to authenticate. API Error: 401", "accessDenied"},
+		{"API Error: 401 OAuth token has expired", "accessDenied"},
+		{"There's an issue with the selected model (claude-x).", "validation"},
+		{"Prompt is too long", "validation"},
+		{"Input exceeds the context window; rate limit applies", "validation"},
+		{"Claude AI usage limit reached", "throttling"},
+		{"API Error: 429 Too Many Requests", "throttling"},
+		{"API Error: 500 request req_4290abc failed", "modelError"},
+		{"API Error: 401 Unauthorized", "modelError"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.text, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.WriteFile(filepath.Join(home, "failure-text"), []byte(tt.text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r := conformance.Exec(t, conformance.Invocation{
+				Args:  []string{"claude", "--claude-path", fake(t, "failure-text")},
+				Stdin: conformance.Call(modelID, conformance.UserText("", "Hi.")),
+				Home:  home,
+			})
+			if !strings.Contains(r.Stdout, `"kind":"`+tt.kind+`"`) {
+				t.Errorf("stdout = %s, want kind %s", r.Stdout, tt.kind)
+			}
+		})
+	}
+}
+
+func TestStopsACLIThatIgnoresSIGTERM(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	home := t.TempDir()
+	done := make(chan conformance.Result, 1)
+	go func() {
+		done <- conformance.Exec(t, conformance.Invocation{
+			Args:    []string{"claude", "--claude-path", fake(t, "ignores-term")},
+			Stdin:   conformance.Call(modelID, conformance.UserText("", "Hi.")),
+			Context: ctx,
+			Home:    home,
+		})
+	}()
+	for {
+		if _, err := os.Stat(filepath.Join(home, "started")); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	start := time.Now()
+	cancel(&cli.SignalError{Signal: syscall.SIGTERM})
+	r := <-done
+	if elapsed := time.Since(start); elapsed > 2*time.Second || elapsed < time.Second {
+		t.Errorf("stopping took %v, want SIGKILL after the 1.5s grace period and under 2s", elapsed)
+	}
+	if r.Code != 143 {
+		t.Errorf("exit code = %d, want 143", r.Code)
+	}
+	conformance.AssertStopped(t, home)
+}
+
+func TestCrashWithChildHoldingStdout(t *testing.T) {
+	start := time.Now()
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  []string{"claude", "--claude-path", fake(t, "crash-leaves-child")},
+		Stdin: conformance.Call(modelID, conformance.UserText("", "Hi.")),
+	})
+	if !strings.Contains(r.Stdout, "it ended without a final result (exit code 3)") {
+		t.Errorf("stdout = %s", r.Stdout)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Errorf("took %v: the child holding stdout was not stopped promptly", elapsed)
+	}
+	conformance.AssertStopped(t, r.Home)
+}
+
+func TestOutputWrittenBeforeExitIsKept(t *testing.T) {
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  []string{"claude", "--claude-path", fake(t, "many-deltas")},
+		Stdin: conformance.Call(modelID, conformance.UserText("", "Hi.")),
+	})
+	if got := strings.Count(r.Stdout, `{"text":"x"}`); r.Code != 0 || got != 2000 {
+		t.Errorf("exit code %d, %d deltas, want 0 and 2000", r.Code, got)
+	}
+}
+
+func TestRelativeClaudePath(t *testing.T) {
+	t.Chdir("testdata")
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  []string{"claude", "--claude-path", "./fake-claude-answer.sh"},
+		Stdin: conformance.Call(modelID, conformance.UserText("", "Hi.")),
+	})
+	if r.Code != 0 {
+		t.Errorf("exit code %d, stdout %s", r.Code, r.Stdout)
+	}
 }

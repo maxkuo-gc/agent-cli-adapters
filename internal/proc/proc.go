@@ -134,16 +134,19 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 	// CLI exits, which would drop output still buffered in the pipe.
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
+		_ = stdin.Close()
 		return nil, fmt.Errorf("create stdout pipe: %w", err)
 	}
 	stderrR, stderrW, err := os.Pipe()
 	if err != nil {
+		_ = stdin.Close()
 		closeAll(stdoutR, stdoutW)
 		return nil, fmt.Errorf("create stderr pipe: %w", err)
 	}
 	cmd.Stdout = stdoutW
 	cmd.Stderr = stderrW
 	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
 		closeAll(stdoutR, stdoutW, stderrR, stderrW)
 		return nil, &StartError{Path: path, Err: err}
 	}
@@ -249,10 +252,16 @@ func (p *Process) groupGone() bool {
 	return errors.Is(syscall.Kill(-p.pgid, 0), syscall.ESRCH)
 }
 
-// resolve finds path in the PATH of env when it is a bare name.
+// resolve finds path in the PATH of env when it is a bare name, and makes a
+// relative path absolute against this process's working directory: the CLI
+// runs in another directory, where exec would resolve it differently.
 func resolve(path string, env []string) (string, error) {
 	if strings.Contains(path, "/") {
-		return path, nil
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return "", &StartError{Path: path, Err: err}
+		}
+		return abs, nil
 	}
 	dirs, _ := Lookup(env, "PATH")
 	for _, dir := range filepath.SplitList(dirs) {

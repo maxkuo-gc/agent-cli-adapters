@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 )
 
 // ErrOutputClosed is returned once a write to stdout has failed, which means
@@ -43,11 +44,15 @@ type errorBody struct {
 // underlying writer, which must not buffer: os.Stdout does not, so a
 // ConverseStream caller sees every delta as soon as it is written.
 //
-// After an error event, or after a write fails, nothing more is written.
+// After an error event, a failed write, or Stop, nothing more is written.
+// Writer is safe for concurrent use: Stop may be called from a signal handler
+// while an adapter writes, and each line is either written whole or not at all.
 type Writer struct {
-	w      io.Writer
-	err    error
-	failed bool
+	mu      sync.Mutex
+	w       io.Writer
+	err     error
+	failed  bool
+	stopped bool
 }
 
 // NewWriter returns a Writer that writes events to w.
@@ -79,30 +84,49 @@ func (w *Writer) Metadata(inputTokens, outputTokens int) error {
 // Fail writes e as an error event unless an error event was already written,
 // and returns e so a caller can end with `return out.Fail(e)`.
 func (w *Writer) Fail(e *Error) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.failed {
 		return e
 	}
 	// A failed write is kept in w.err; the error event is the result either way.
-	_ = w.write("error", errorBody{Kind: e.Kind, Message: e.Message})
+	_ = w.writeLocked("error", errorBody{Kind: e.Kind, Message: e.Message})
 	w.failed = true
 	return e
 }
 
+// Stop drops every later event. After SIGTERM the protocol allows no more output.
+func (w *Writer) Stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.stopped = true
+}
+
 // Failed reports whether an error event was written.
 func (w *Writer) Failed() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	return w.failed
 }
 
 // Err returns the first write error, wrapped around ErrOutputClosed.
 func (w *Writer) Err() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	return w.err
 }
 
 func (w *Writer) write(name string, body any) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.writeLocked(name, body)
+}
+
+func (w *Writer) writeLocked(name string, body any) error {
 	if w.err != nil {
 		return w.err
 	}
-	if w.failed {
+	if w.failed || w.stopped {
 		return nil
 	}
 	var line bytes.Buffer

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -102,5 +103,31 @@ func TestStderrTailKeepsTheEnd(t *testing.T) {
 	got := tl.text(time.Second)
 	if len(got) != stderrTailBytes || !strings.HasSuffix(got, "END") {
 		t.Errorf("tail has %d bytes ending %q", len(got), got[len(got)-3:])
+	}
+}
+
+func TestStopIsSafeFromManyGoroutines(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	p, err := Start(ctx, Spec{Path: "/bin/sh", Args: []string{"-c", "sleep 300 & wait"}, Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(p.Stop)
+	}
+	wg.Go(p.Close)
+	wg.Go(cancel)
+	wg.Wait()
+	select {
+	case <-p.Exited():
+	default:
+		t.Fatal("the CLI was not reaped by Stop")
+	}
+	if p.ExitCode() != -1 {
+		t.Errorf("exit code = %d, want -1 for a CLI ended by a signal", p.ExitCode())
+	}
+	if _, err := p.Stdout().Read(make([]byte, 1)); err == nil {
+		t.Error("stdout is still readable after Close")
 	}
 }

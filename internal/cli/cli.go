@@ -51,6 +51,10 @@ type Env struct {
 // Run runs the command with args (without the program name) and returns the
 // exit code. SIGTERM and SIGINT stop the CLI and end the run with 143 or 130.
 func Run(version string, args []string) int {
+	// Without this, a write to stdout after Floci closed its end kills the
+	// process with SIGPIPE before it can stop the CLI's process group. Ignored,
+	// the write returns EPIPE and the run ends with exit code 1.
+	signal.Ignore(syscall.SIGPIPE)
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
 	defer signal.Stop(signals)
@@ -90,6 +94,8 @@ func Main(ctx context.Context, env Env) int {
 		return exitOK
 	}
 	out := protocol.NewWriter(env.Stdout)
+	// Nothing reaches stdout once a signal has ended the run.
+	defer context.AfterFunc(ctx, out.Stop)()
 	inv, code, done := parse(env, out)
 	if done {
 		return code
@@ -216,7 +222,8 @@ func run(ctx context.Context, env Env, inv invocation, out *protocol.Writer, log
 	}
 	defer func() {
 		if err := os.RemoveAll(runDir); err != nil {
-			logger.LogAttrs(ctx, slog.LevelWarn, "run_dir_remove_failed", slog.String("error", err.Error()))
+			// ctx may be canceled by now; the log line is still wanted.
+			logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelWarn, "run_dir_remove_failed", slog.String("error", err.Error()))
 		}
 	}()
 	req := adapter.Request{
