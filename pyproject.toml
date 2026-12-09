@@ -1,0 +1,55 @@
+[project]
+# 開新專案時改成專案名稱，改完跑 `uv lock` 並把 uv.lock 一起 commit；沒重鎖的話 `--locked` 會讓 make check 全部失敗。
+name = "engineering-template"
+version = "0.0.0"
+# Python 版本寫在四個地方，換版本要一起改：.python-version、這裡、[tool.ruff] target-version、[tool.mypy] python_version。
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4",
+    "pytest>=9.1",
+    "pytest-cov>=7.1",
+    "ruff>=0.17",
+]
+
+[tool.uv]
+# 範本本身沒有程式碼，所以先不安裝專案。開新專案時：放進第一個套件 src/<套件>/ 之後，
+#   1. 這裡改成 package = true
+#   2. 加上 [build-system]（例如 requires = ["hatchling"]、build-backend = "hatchling.build"）
+#      與 [tool.hatch.build.targets.wheel] packages = ["src/<套件>"]
+#   3. 刪掉下面 mypy 的 mypy_path 與 pytest 的 pythonpath
+#   4. uv lock && uv sync
+# 不改的話只有 pytest 與 mypy 找得到套件，`python -m <套件>`、uvicorn 都會 ModuleNotFoundError。
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# skill 自帶的工具腳本不是專案程式碼；.claude/ 與 .cursor/ 是 rulesync 產生的副本。
+extend-exclude = [".rulesync", ".claude", ".cursor"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.coverage.report]
+# 新專案從第一支程式碼就照這個門檻寫測試。接手既有、測試不足的程式時，第一次改成實測值。
+# 之後只能往上調；新增程式碼沒配測試時 CI 會在這裡擋下。
+fail_under = 85
+show_missing = true
+skip_covered = true

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="300" viewBox="0 0 1600 300" font-family="'PingFang TC','Microsoft JhengHei','Noto Sans CJK TC',sans-serif">
+  <rect x="4" y="4" width="1592" height="292" rx="18" fill="#EEF2F7" stroke="#2E4A6B" stroke-width="4"/>
+  <text x="800" y="135" font-size="56" font-weight="700" fill="#1F3A5F" text-anchor="middle">測試圖：原始寬度 1600px</text>
+  <text x="800" y="205" font-size="34" fill="#3F5F86" text-anchor="middle">PDF 上應該整張縮到版面寬度，右邊框線看得到</text>
+</svg>

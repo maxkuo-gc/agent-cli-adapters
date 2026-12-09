@@ -1,0 +1,17 @@
+{
+  "name": "md-to-pdf",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Renders a Markdown file to an A4 PDF: cover, table-of-contents page numbers, PDF outline, weighted table columns, watermark.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@vscode/markdown-it-katex": "^1.1.2",
+    "katex": "^0.18.7",
+    "markdown-it": "^14.1.0",
+    "markdown-it-anchor": "^9.2.0",
+    "puppeteer-core": "^24.0.0"
+  }
+}

@@ -1,0 +1,420 @@
+/* ============================================================
+   md-to-pdf：A4 列印樣式
+   ============================================================ */
+
+:root {
+  --ink:        #1a1d21;
+  --ink-soft:   #4a5058;
+  --ink-faint:  #8a9199;
+  --rule:       #d8dce1;
+  --rule-soft:  #eceff2;
+  --brand:      #0b4f8a;
+  --brand-soft: #e8f0f7;
+  --critical:   #c0332e;
+  --critical-bg:#fdf1f0;
+  --warn:       #b57314;
+  --warn-bg:    #fdf7ea;
+  --lock:       #2f5d50;
+  --lock-bg:    #eef5f2;
+  --code-bg:    #f6f7f9;
+  --ok:         #2f7d4f;
+}
+
+@page {
+  size: A4;
+}
+
+* { box-sizing: border-box; }
+
+html {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+body {
+  margin: 0;
+  /* 中文字型依序找：macOS 蘋方、Windows 微軟正黑體、Linux 的 Noto Sans CJK。
+     一個都沒有時中文會變成缺字方框。 */
+  font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 10.2pt;
+  line-height: 1.66;
+  color: var(--ink);
+  text-align: justify;
+  text-justify: inter-ideograph;
+  orphans: 3;
+  widows: 3;
+}
+
+/* ── 浮水印 ───────────────────────────────────────────── */
+/*
+   注意：`position: fixed` 是重點，不是隨手挑的。Chromium 列印時會把 fixed 元素
+   在每一頁各畫一次，所以整份文件只需要一個元素。換成 absolute 只有第一頁有。
+
+   z-index 取負值讓它待在內文底下（封面 logo 蓋在浮水印上）。body 沒有背景色，
+   所以負值不會被蓋掉；哪天替 body 加了背景，浮水印會整個消失。
+*/
+.watermark {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-38deg);
+  transform-origin: center;
+  font-size: 44pt;
+  font-weight: 700;
+  letter-spacing: .02em;
+  color: rgba(26, 29, 33, .07);
+  white-space: nowrap;   /* build.mjs 會把字級縮到整串放得下 */
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* ── 封面 ─────────────────────────────────────────────── */
+/*
+   置中版型。結構由 build.mjs 的 coverHtml() 依 COVER_JSON 組出，每一塊都可以
+   不存在，所以每條規則都不能假設前後有兄弟元素。
+
+   注意：整塊是靠在一起的，不要用彈性空白把資訊行推到頁尾，那樣第二條橫線與資訊行
+   之間會空出三分之一頁。垂直位置靠 justify-content: center 加一段 padding-bottom
+   把重心往上帶，區塊內部的距離全部用固定 margin。
+
+   顏色在這一塊局部覆寫，不動 :root 的 --brand。封面的亮藍與深藏青跟內文的深藍是
+   兩套；改 :root 會連目錄底線、章節標題、callout 一起換掉。
+*/
+
+.cover {
+  --cover-brand: #3a7bd5;   /* 專案行與分隔線 */
+  --cover-title: #1f3a68;   /* 大標的深藏青 */
+  height: 247mm;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  /* 把整塊往上帶。純置中會落在版面正中，看起來偏低；重心放在中線略上方。 */
+  padding-bottom: 38mm;
+  text-align: center;
+  page-break-after: always;
+}
+
+.cover .logo {
+  width: 62mm;
+  height: auto;
+  margin: 0 0 19mm;
+  break-inside: avoid;
+}
+
+.cover .eyebrow {
+  font-size: 13pt;
+  letter-spacing: 0;
+  color: var(--cover-brand);
+  font-weight: 500;
+  margin: 0 0 4mm;
+  text-align: center;
+}
+
+/* 兩條滿版線夾住大標。用邊框而不是 <hr>，因為 <hr> 在列印時各家預設差異很大。 */
+.cover .rule {
+  width: 100%;
+  height: 0;
+  border-top: 1.4pt solid var(--cover-brand);
+  background: none;
+  margin: 0;
+}
+
+.cover h1 {
+  /* 32pt 是「四到八個中文字的標題在 A4 直式排得下一行」的上限。更長的標題會
+     自動折行，要控制斷點就在 --cover-title 裡用 \n。 */
+  font-size: 32pt;
+  line-height: 1.32;
+  font-weight: 700;
+  margin: 8mm 0;
+  color: var(--cover-title);
+  border: 0;
+  padding: 0;
+  text-align: center;
+  letter-spacing: .01em;
+}
+
+.cover .sub {
+  font-size: 12pt;
+  color: var(--ink-soft);
+  margin: 6mm 0 0;
+  font-weight: 400;
+}
+
+/* 「2026 年 1 月 ｜ 作者 ｜ 部門」。分隔號由 build.mjs 插成 <i>，
+   間距在這裡控制，設定檔只寫值不寫標點。 */
+.cover .meta {
+  font-size: 12.5pt;
+  color: var(--ink);
+  font-weight: 400;
+  margin-top: 17mm;
+}
+.cover .meta i { font-style: normal; color: var(--ink-faint); margin: 0 3mm; }
+
+.cover .note {
+  font-size: 10.5pt;
+  font-style: italic;
+  color: var(--ink-soft);
+  margin-top: 3mm;
+}
+
+/* ── 目錄 ─────────────────────────────────────────────── */
+
+.toc-page { page-break-after: always; }
+
+.toc-title {
+  font-size: 16pt;
+  font-weight: 600;
+  margin: 0 0 6mm;
+  padding-bottom: 3mm;
+  border-bottom: 1.6pt solid var(--brand);
+  letter-spacing: .04em;
+}
+.toc {
+  column-count: 2;
+  column-gap: 9mm;
+  column-fill: balance;
+  font-size: 8.3pt;
+  line-height: 1.5;
+  text-align: left;
+}
+.toc ul { list-style: none; margin: 0; padding: 0; }
+.toc > ul > li { break-inside: avoid; margin-bottom: 0.8mm; }
+.toc a { text-decoration: none; color: var(--ink); display: block; }
+.toc .pg {
+  float: right;
+  margin-left: 2mm;
+  color: var(--ink-faint);
+  font-weight: 400;
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
+}
+.toc > ul > li > a .pg { color: var(--brand); }
+/* 第一層：章 */
+.toc > ul > li > a {
+  font-weight: 600;
+  font-size: 9pt;
+  color: var(--brand);
+  display: block;
+  margin-top: 1.9mm;
+}
+.toc > ul > li:first-child > a { margin-top: 0; }
+/* 第二層：節 */
+.toc ul ul { padding-left: 4mm; }
+.toc ul ul > li > a { color: var(--ink-soft); }
+/* 第三層以下 */
+.toc ul ul ul { padding-left: 4mm; }
+.toc ul ul ul a { color: var(--ink-faint); font-size: 7.7pt; }
+/* 目錄內的識別字不套程式碼底色，避免視覺雜訊 */
+.toc code { background: none; border: 0; padding: 0; font-size: 0.92em; }
+
+/* ── 標題 ─────────────────────────────────────────────── */
+
+h1, h2, h3, h4, h5, h6 {
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+  break-after: avoid;
+  page-break-after: avoid;
+  break-inside: avoid;
+}
+
+h2 {
+  font-size: 17pt;
+  line-height: 1.35;
+  margin: 0 0 7mm;
+  padding-bottom: 3mm;
+  border-bottom: 1.6pt solid var(--brand);
+  break-before: page;
+  page-break-before: always;
+  letter-spacing: .01em;
+}
+h2:first-of-type { break-before: auto; page-break-before: auto; }
+
+h3 {
+  font-size: 12.6pt;
+  margin: 7mm 0 2.6mm;
+  padding-left: 3.4mm;
+  border-left: 3pt solid var(--brand);
+  line-height: 1.4;
+}
+
+h4 {
+  font-size: 10.8pt;
+  margin: 5.2mm 0 1.8mm;
+  color: var(--brand);
+}
+
+h5, h6 { font-size: 10.2pt; margin: 4.5mm 0 1.5mm; color: var(--ink-soft); }
+
+/* 標題內的語意標記（原 emoji 位置） */
+h4.is-critical { color: var(--critical); }
+h4.is-lock     { color: var(--lock); }
+
+/* ── 內文 ─────────────────────────────────────────────── */
+
+p { margin: 0 0 2.8mm; }
+
+a { color: var(--brand); text-decoration: none; }
+
+strong { font-weight: 600; }
+
+ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
+li { margin-bottom: 1.1mm; }
+li > ul, li > ol { margin-top: 1.1mm; margin-bottom: 0; }
+ul { list-style-type: square; }
+li::marker { color: var(--ink-faint); }
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 6mm 0;
+}
+
+blockquote {
+  margin: 3mm 0;
+  padding: 2mm 0 2mm 4mm;
+  border-left: 2.5pt solid var(--rule);
+  color: var(--ink-soft);
+}
+
+/* ── 程式碼 ───────────────────────────────────────────── */
+
+code {
+  font-family: Menlo, Consolas, "SF Mono", monospace;
+  font-size: 0.86em;
+  background: var(--code-bg);
+  border: 1px solid var(--rule-soft);
+  border-radius: 2.5px;
+  padding: 0.5px 3px;
+  word-break: break-all;
+}
+
+pre {
+  background: var(--code-bg);
+  border: 1px solid var(--rule);
+  border-left: 3pt solid var(--brand);
+  border-radius: 3px;
+  padding: 3mm 3.5mm;
+  margin: 3mm 0 4mm;
+  font-size: 8.4pt;
+  line-height: 1.58;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 1em;
+  word-break: break-all;
+}
+/* 短程式碼區塊不允許被切開；長的允許跨頁，避免整頁留白 */
+pre.short { break-inside: avoid; page-break-inside: avoid; }
+
+/* ── 表格 ─────────────────────────────────────────────── */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 3mm 0 5mm;
+  font-size: 8.9pt;
+  line-height: 1.58;
+  table-layout: fixed;
+  break-inside: auto;
+}
+thead { display: table-header-group; }
+tr { break-inside: avoid; page-break-inside: avoid; }
+
+th {
+  background: var(--brand-soft);
+  color: var(--ink);
+  font-weight: 600;
+  text-align: left;
+  padding: 1.9mm 2.4mm;
+  border: 1px solid var(--rule);
+  border-bottom: 1.2pt solid var(--brand);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+td {
+  padding: 1.7mm 2.4mm;
+  border: 1px solid var(--rule);
+  vertical-align: top;
+  text-align: left;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+tbody tr:nth-child(even) td { background: #fafbfc; }
+
+/* 窄欄（只有 ✓ / — 之類）置中 */
+td.narrow, th.narrow { text-align: center; white-space: nowrap; }
+td.narrow { vertical-align: middle; }
+
+/* 表格內的識別字優先整段保留，塞不下才斷 */
+table code { font-size: 0.85em; word-break: normal; overflow-wrap: anywhere; }
+
+/* ── 語意標記（callout 與表格內的色點）─────────────────── */
+
+/* 段落層級：callout 區塊 */
+.callout {
+  margin: 3.5mm 0 4mm;
+  padding: 2.6mm 3.5mm 2.6mm 4mm;
+  border-left: 3pt solid var(--rule);
+  border-radius: 0 3px 3px 0;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.callout > :last-child { margin-bottom: 0; }
+.callout .label {
+  display: block;
+  font-size: 7.8pt;
+  font-weight: 600;
+  letter-spacing: .16em;
+  margin-bottom: 1.2mm;
+  text-transform: uppercase;
+}
+.callout.critical { border-left-color: var(--critical); background: var(--critical-bg); }
+.callout.critical .label { color: var(--critical); }
+.callout.warn { border-left-color: var(--warn); background: var(--warn-bg); }
+.callout.warn .label { color: var(--warn); }
+.callout.lock { border-left-color: var(--lock); background: var(--lock-bg); }
+.callout.lock .label { color: var(--lock); }
+
+/* 行內／表格內：CSS 繪製的色點，非字元 */
+.dot {
+  display: inline-block;
+  width: 5.2px;
+  height: 5.2px;
+  border-radius: 50%;
+  margin-right: 3px;
+  vertical-align: 1.5px;
+  flex: none;
+}
+.dot.critical { background: var(--critical); }
+.dot.warn     { background: var(--warn); }
+.dot.lock     { background: var(--lock); }
+
+/* 是／否標記 */
+.yes { color: var(--ok); font-weight: 600; }
+.no  { color: var(--critical); font-weight: 600; }
+
+/* 由 build.mjs 的 layoutFix 掛上：整欄都很短的格子不要在連字號後斷行。 */
+td.nobreak { white-space: nowrap; }
+
+/* ── 分頁微調 ─────────────────────────────────────────── */
+
+h2 + *, h3 + *, h4 + * { break-before: avoid; page-break-before: avoid; }
+
+/* 圖片。注意：不要拿掉這一條。沒有 max-width 時，圖會以原始像素寬度渲染而溢出 A4
+   版面，右半邊被裁掉，而且不會有任何警告。break-inside 是另一半：沒有它，一張圖會被
+   分頁切成兩半。 */
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1em auto;
+  break-inside: avoid;
+}

@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# 環境變數與機密：只進版控範例檔
+.env
+.env.*
+!.env.example
+
+# 本機暫存：交接文件（handoff skill）、實驗輸出、評測結果
+tmp/
+
+# Node（md-to-pdf 等 skill 的工具）
+node_modules/
+
+# 作業系統與編輯器
+.DS_Store
+.idea/

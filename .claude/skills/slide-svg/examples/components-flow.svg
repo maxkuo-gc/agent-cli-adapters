@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="744" viewBox="0 0 1600 744" font-family="'Microsoft JhengHei','微軟正黑體','PingFang TC','Noto Sans TC','Heiti TC',sans-serif">
+  <!-- 去背：沒有任何底色矩形，投影片的背景會透出來 -->
+  <rect x="902" y="24" width="18" height="18" rx="4" fill="#F5F3EF" stroke="#857A6E" stroke-width="2"/>
+  <text x="928" y="39" font-size="14" fill="#374151">人</text>
+  <rect x="960" y="24" width="18" height="18" rx="4" fill="#EEF2F7" stroke="#2E4A6B" stroke-width="2"/>
+  <text x="986" y="39" font-size="14" fill="#374151">程式</text>
+  <rect x="1032" y="24" width="18" height="18" rx="4" fill="#F3F6F2" stroke="#6F8F72" stroke-width="2"/>
+  <text x="1058" y="39" font-size="14" fill="#374151">檔案</text>
+  <rect x="1104" y="24" width="18" height="18" rx="4" fill="#EEF5F4" stroke="#3F7A78" stroke-width="2"/>
+  <text x="1130" y="39" font-size="14" fill="#374151">模型</text>
+  <rect x="1176" y="24" width="18" height="18" rx="4" fill="#F1F2F6" stroke="#5B6787" stroke-width="2"/>
+  <text x="1202" y="39" font-size="14" fill="#374151">資料庫</text>
+  <polygon points="1266,25 1276,25 1280,33 1276,41 1266,41 1262,33" fill="#F7F2E8" stroke="#A8843F" stroke-width="1.8"/>
+  <text x="1288" y="39" font-size="14" fill="#374151">程式檢查</text>
+  <line x1="1362" y1="33" x2="1380" y2="33" stroke="#4B5563" stroke-width="3.2"/>
+  <text x="1388" y="39" font-size="14" fill="#374151">觸發</text>
+  <line x1="1434" y1="33" x2="1452" y2="33" stroke="#6B7280" stroke-width="2.2" stroke-dasharray="7 6"/>
+  <text x="1460" y="39" font-size="14" fill="#374151">等待</text>
+  <line x1="1506" y1="33" x2="1524" y2="33" stroke="#8FA892" stroke-width="2.2" stroke-dasharray="5 5"/>
+  <text x="1532" y="39" font-size="14" fill="#374151">寫入</text>
+  <text x="40" y="39" font-size="17" fill="#374151" font-weight="700">示意：依角色分泳道的流程</text>
+  <rect x="264.2" y="22" width="78.1" height="24" rx="12" fill="#E5E7EB" stroke="#6B7280" stroke-width="1.3"/>
+  <text x="303.2" y="38.7" font-size="13" fill="#374151" text-anchor="middle" font-weight="700">示意資料</text>
+  <rect x="40" y="60" width="1520" height="84" rx="14" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.4" stroke-dasharray="6 5"/>
+  <text x="58" y="98" font-size="18" fill="#374151" font-weight="700">人</text>
+  <text x="58" y="120" font-size="13" fill="#6B7280">申請與審核</text>
+  <line x1="210" y1="72" x2="210" y2="132" stroke="#E5E7EB" stroke-width="1.2"/>
+  <rect x="40" y="152" width="1520" height="84" rx="14" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.4" stroke-dasharray="6 5"/>
+  <text x="58" y="190" font-size="18" fill="#374151" font-weight="700">檔案</text>
+  <text x="58" y="212" font-size="13" fill="#6B7280">物件儲存</text>
+  <line x1="210" y1="164" x2="210" y2="224" stroke="#E5E7EB" stroke-width="1.2"/>
+  <rect x="40" y="244" width="1520" height="128" rx="14" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.4" stroke-dasharray="6 5"/>
+  <text x="58" y="282" font-size="18" fill="#374151" font-weight="700">程式</text>
+  <text x="58" y="304" font-size="13" fill="#6B7280">事件觸發</text>
+  <line x1="210" y1="256" x2="210" y2="360" stroke="#E5E7EB" stroke-width="1.2"/>
+  <rect x="40" y="380" width="1520" height="96" rx="14" fill="#F9FAFB" stroke="#D1D5DB" stroke-width="1.4" stroke-dasharray="6 5"/>
+  <text x="58" y="418" font-size="18" fill="#374151" font-weight="700">外部服務</text>
+  <text x="58" y="440" font-size="13" fill="#6B7280">模型、資料庫</text>
+  <line x1="210" y1="392" x2="210" y2="464" stroke="#E5E7EB" stroke-width="1.2"/>
+  <rect x="250" y="78" width="190" height="48" rx="12" fill="#F5F3EF" stroke="#857A6E" stroke-width="1.8"/>
+  <circle cx="274" cy="102" r="13" fill="#857A6E"/>
+  <circle cx="274" cy="98.4" r="3.9" fill="#FFFFFF"/>
+  <path d="M266.9,110.1 a7.2,6.5 0 0 1 14.3,0 Z" fill="#FFFFFF"/>
+  <text x="365" y="107.6" font-size="15.5" fill="#574C40" text-anchor="middle" font-weight="700">送出申請</text>
+  <rect x="1040" y="78" width="200" height="48" rx="12" fill="#F5F3EF" stroke="#857A6E" stroke-width="1.8"/>
+  <circle cx="1064" cy="102" r="13" fill="#857A6E"/>
+  <circle cx="1064" cy="98.4" r="3.9" fill="#FFFFFF"/>
+  <path d="M1056.8,110.1 a7.2,6.5 0 0 1 14.3,0 Z" fill="#FFFFFF"/>
+  <text x="1160" y="107.6" font-size="15.5" fill="#574C40" text-anchor="middle" font-weight="700">人工審核</text>
+  <circle cx="1054" cy="80" r="11" fill="#857A6E"/>
+  <text x="1054" y="84.7" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">3</text>
+  <rect x="250" y="170" width="190" height="48" rx="12" fill="#F3F6F2" stroke="#6F8F72" stroke-width="1.8"/>
+  <text x="345" y="191" font-size="15.5" fill="#3F5C42" text-anchor="middle" font-weight="700" font-family="Menlo,Consolas,monospace">inbox/&lt;id&gt;/</text>
+  <text x="345" y="211" font-size="13" fill="#374151" text-anchor="middle">申請檔</text>
+  <rect x="1340" y="170" width="200" height="48" rx="12" fill="#F3F6F2" stroke="#6F8F72" stroke-width="1.8"/>
+  <text x="1440" y="191" font-size="15.5" fill="#3F5C42" text-anchor="middle" font-weight="700" font-family="Menlo,Consolas,monospace">results/&lt;id&gt;.json</text>
+  <text x="1440" y="211" font-size="13" fill="#374151" text-anchor="middle">結果</text>
+  <rect x="500" y="252" width="500" height="104" rx="11" fill="#FFFFFF" stroke="#2E4A6B" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="512" y="272" font-size="14" fill="#3F5F86" font-weight="700">檢查 Lambda</text>
+  <text x="606.2" y="272" font-size="12.5" fill="#6B7280" font-family="Menlo,Consolas,monospace">check_app</text>
+  <polygon points="535,296 705,296 720,321 705,346 535,346 520,321" fill="#F7F2E8" stroke="#A8843F" stroke-width="2.2"/>
+  <text x="620" y="318" font-size="15.5" fill="#6E5626" text-anchor="middle" font-weight="700">格式檢查</text>
+  <text x="620" y="338" font-size="13" fill="#8A6A2C" text-anchor="middle">必填欄位齊全</text>
+  <circle cx="534" cy="298" r="11" fill="#A8843F"/>
+  <text x="534" y="302.7" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">1</text>
+  <polygon points="775,296 945,296 960,321 945,346 775,346 760,321" fill="#F7F2E8" stroke="#A8843F" stroke-width="2.2"/>
+  <text x="860" y="318" font-size="15.5" fill="#6E5626" text-anchor="middle" font-weight="700">重複檢查</text>
+  <text x="860" y="338" font-size="13" fill="#8A6A2C" text-anchor="middle">同一人七天內</text>
+  <circle cx="774" cy="298" r="11" fill="#A8843F"/>
+  <text x="774" y="302.7" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">2</text>
+  <rect x="1100" y="296" width="200" height="50" rx="12" fill="#EEF2F7" stroke="#2E4A6B" stroke-width="1.8"/>
+  <text x="1200" y="318" font-size="15.5" fill="#1F3A5F" text-anchor="middle" font-weight="700">寫入結果</text>
+  <text x="1200" y="338" font-size="13" fill="#374151" text-anchor="middle">一個交易</text>
+  <circle cx="1114" cy="298" r="11" fill="#2E4A6B"/>
+  <text x="1114" y="302.7" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">4</text>
+  <rect x="760" y="400" width="200" height="50" rx="12" fill="#EEF5F4" stroke="#3F7A78" stroke-width="1.8"/>
+  <circle cx="784" cy="425" r="13" fill="#3F7A78"/>
+  <text x="784" y="429" font-size="11" fill="#FFFFFF" text-anchor="middle" font-weight="700">AI</text>
+  <text x="880" y="430.6" font-size="15.5" fill="#2E5E5C" text-anchor="middle" font-weight="700">分類模型</text>
+  <path d="M1130,402 L1130,446 A70,12 0 0 0 1270,446 L1270,402 Z" fill="#F1F2F6" stroke="#5B6787" stroke-width="2.5"/>
+  <ellipse cx="1200" cy="402" rx="70" ry="12" fill="#E3E6EE" stroke="#5B6787" stroke-width="2.5"/>
+  <text x="1200" y="439.6" font-size="17" fill="#3E4866" text-anchor="middle" font-weight="700">資料庫</text>
+  <line x1="345" y1="126" x2="345" y2="158" stroke="#4B5563" stroke-width="2.4"/>
+  <polygon points="345,170 337,156 353,156" fill="#4B5563"/>
+  <text x="353" y="139" font-size="13" fill="#374151">放檔</text>
+  <path d="M440,194 L472,194 Q480,194 480,202 L480,313 Q480,321 488,321 L510,321" fill="none" stroke="#4B5563" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="520,321 508,314.2 508,327.8" fill="#4B5563"/>
+  <text x="460" y="188" font-size="13" fill="#374151" text-anchor="middle">觸發</text>
+  <line x1="720" y1="321" x2="748" y2="321" stroke="#4B5563" stroke-width="2.2"/>
+  <polygon points="760,321 746,313 746,329" fill="#4B5563"/>
+  <line x1="860" y1="346" x2="860" y2="388" stroke="#4B5563" stroke-width="2"/>
+  <polygon points="860,400 852,386 868,386" fill="#4B5563"/>
+  <text x="868" y="394" font-size="13" fill="#374151">呼叫</text>
+  <path d="M960,321 L1012,321 Q1020,321 1020,313 L1020,110 Q1020,102 1028,102 L1030,102" fill="none" stroke="#6B7280" stroke-width="1.6" stroke-dasharray="7 6" stroke-linejoin="round"/>
+  <polygon points="1040,102 1028,95.2 1028,108.8" fill="#6B7280"/>
+  <text x="1028" y="198" font-size="13" fill="#374151">通過後等審核</text>
+  <line x1="1170" y1="126" x2="1170" y2="284" stroke="#4B5563" stroke-width="2"/>
+  <polygon points="1170,296 1162,282 1178,282" fill="#4B5563"/>
+  <text x="1178" y="200" font-size="13" fill="#374151">核准</text>
+  <path d="M1300,321 L1432,321 Q1440,321 1440,313 L1440,228" fill="none" stroke="#8FA892" stroke-width="1.6" stroke-dasharray="5 5" stroke-linejoin="round"/>
+  <polygon points="1440,218 1433.2,230 1446.8,230" fill="#8FA892"/>
+  <text x="1448" y="300" font-size="13" fill="#374151">寫入</text>
+  <line x1="1200" y1="346" x2="1200" y2="378" stroke="#4B5563" stroke-width="2"/>
+  <polygon points="1200,390 1192,376 1208,376" fill="#4B5563"/>
+  <text x="1208" y="362" font-size="13" fill="#374151">交易寫入</text>
+  <text x="40" y="512" font-size="16" fill="#374151" font-weight="700">每道關卡擋什麼</text>
+  <rect x="40" y="524" width="1520" height="154" rx="10" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+  <path d="M40.6,558 V534 a9.4,9.4 0 0 1 9.4,-9.4 H1550 a9.4,9.4 0 0 1 9.4,9.4 V558 Z" fill="#F3F4F6" stroke="none" stroke-width="0" stroke-linejoin="round"/>
+  <line x1="40" y1="558" x2="1560" y2="558" stroke="#D1D5DB" stroke-width="1.2"/>
+  <text x="118" y="546" font-size="14" fill="#374151" font-weight="700">關卡</text>
+  <text x="308" y="546" font-size="14" fill="#374151" font-weight="700">誰判斷</text>
+  <text x="478" y="546" font-size="14" fill="#374151" font-weight="700">擋下什麼</text>
+  <text x="998" y="546" font-size="14" fill="#374151" font-weight="700">擋下之後</text>
+  <circle cx="72" cy="573" r="11" fill="#A8843F"/>
+  <text x="72" y="577.7" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">1</text>
+  <text x="118" y="578" font-size="14" fill="#1F2937" font-weight="700">格式檢查</text>
+  <text x="308" y="578" font-size="14" fill="#1F2937">檢查 Lambda</text>
+  <text x="478" y="578" font-size="14" fill="#1F2937">必填欄位缺漏、檔案格式不對</text>
+  <text x="998" y="578" font-size="14" fill="#1F2937">寫 <tspan fill="#3F5F86" font-family="Menlo,Consolas,monospace" font-size="13">results/&lt;id&gt;.json</tspan>，不送審</text>
+  <line x1="41" y1="588" x2="1559" y2="588" stroke="#E5E7EB" stroke-width="1.1"/>
+  <circle cx="72" cy="603" r="11" fill="#A8843F"/>
+  <text x="72" y="607.7" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">2</text>
+  <text x="118" y="608" font-size="14" fill="#1F2937" font-weight="700">重複檢查</text>
+  <text x="308" y="608" font-size="14" fill="#1F2937">檢查 Lambda</text>
+  <text x="478" y="608" font-size="14" fill="#1F2937">同一人七天內重複申請</text>
+  <text x="998" y="608" font-size="14" fill="#1F2937">同上</text>
+  <line x1="41" y1="618" x2="1559" y2="618" stroke="#E5E7EB" stroke-width="1.1"/>
+  <circle cx="72" cy="633" r="11" fill="#857A6E"/>
+  <text x="72" y="637.7" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">3</text>
+  <text x="118" y="638" font-size="14" fill="#1F2937" font-weight="700">人工審核</text>
+  <text x="308" y="638" font-size="14" fill="#1F2937">審核者</text>
+  <text x="478" y="638" font-size="14" fill="#1F2937">資料與事實不符</text>
+  <text x="998" y="638" font-size="14" fill="#1F2937">退件並通知申請人</text>
+  <line x1="41" y1="648" x2="1559" y2="648" stroke="#E5E7EB" stroke-width="1.1"/>
+  <circle cx="72" cy="663" r="11" fill="#2E4A6B"/>
+  <text x="72" y="667.7" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">4</text>
+  <text x="118" y="668" font-size="14" fill="#1F2937" font-weight="700">寫入結果</text>
+  <text x="308" y="668" font-size="14" fill="#1F2937">寫入程式</text>
+  <text x="478" y="668" font-size="14" fill="#1F2937">寫入途中出錯</text>
+  <text x="998" y="668" font-size="14" fill="#1F2937">整筆不寫，可重送</text>
+  <rect x="40" y="694" width="493.3" height="44" rx="22" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.4"/>
+  <text x="286.7" y="721.4" font-size="15" fill="#1F2937" text-anchor="middle">程式檢查在送審前擋下</text>
+  <rect x="553.3" y="694" width="493.3" height="44" rx="22" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.4"/>
+  <text x="800" y="721.4" font-size="15" fill="#1F2937" text-anchor="middle">人只看通過檢查的申請</text>
+  <rect x="1066.7" y="694" width="493.3" height="44" rx="22" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.4"/>
+  <text x="1313.3" y="721.4" font-size="15" fill="#1F2937" text-anchor="middle">寫入一個交易，失敗整筆不寫</text>
+</svg>

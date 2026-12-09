@@ -1,0 +1,155 @@
+name: CI
+
+# PR 只跑碰到的部分；push 到 dev／main（也就是合併之後）全部重跑一次。
+# PR 上的 CI 跑在舊的 base 上，兩支各自綠的 PR 合在一起仍可能壞，只有合併後這次看得到。
+# pull_request 不限 base：stacked PR 中間那幾支的 base 是別的功能分支，也要有 CI。
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      python: ${{ steps.filter.outputs.python }}
+      docs: ${{ steps.filter.outputs.docs }}
+      agent-config: ${{ steps.filter.outputs.agent-config }}
+      shell: ${{ steps.filter.outputs.shell }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          # 每組都含 ci.yml 與 Makefile：只改檢查方式本身的 PR 也要跑一次被改的檢查，
+          # 否則那幾個 job 會全部 skip，而 CI 顯示通過。
+          filters: |
+            python:
+              - 'src/**'
+              - 'tests/**'
+              - '**/*.py'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.python-version'
+              - 'Makefile'
+              - '.github/workflows/ci.yml'
+            docs:
+              - 'docs/**'
+              - 'scripts/docs-governance-*.sh'
+              - 'Makefile'
+              - '.github/workflows/ci.yml'
+            agent-config:
+              - '.rulesync/**'
+              - 'rulesync.jsonc'
+              - 'CLAUDE.md'
+              - '.claude/**'
+              - '.cursor/**'
+              - 'Makefile'
+              - '.github/workflows/ci.yml'
+            shell:
+              - 'scripts/**'
+              - '.githooks/**'
+              - '.github/workflows/ci.yml'
+
+  python:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Python 版本由 uv 讀 .python-version，CI 與本機用同一個版本。
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          enable-cache: true
+      # --locked：照 uv.lock 裝。不鎖的話上游一發新版，所有 PR 會同時紅，而且跟 PR 本身無關。
+      - run: uv sync --locked
+      - run: make format-check
+      - run: make type-check
+      - run: make test-cov
+
+  docs:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 檔名鎖要比對整段歷史
+      - name: make docs-check
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base=""
+          if [ "$EVENT" = "pull_request" ]; then
+            base="origin/$BASE_REF"
+          elif [ -n "$BEFORE" ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$'; then
+            base="$BEFORE"
+          fi
+          make docs-check DOCS_BASE="$base"
+
+  agent-config:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.agent-config == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: make rulesync-check
+
+  shell:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.shell == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make shellcheck
+
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make hygiene-check
+
+  # branch protection 只要求這一個 check。被 path filter 跳過的 job 算通過，
+  # 失敗或取消才擋。新增 job 時記得加進 needs。
+  ci-ok:
+    if: always()
+    needs: [changes, python, docs, agent-config, shell, hygiene]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 彙總
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job 結果：$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in
+              failure|cancelled) echo "有 job 沒過。"; exit 1 ;;
+            esac
+          done
