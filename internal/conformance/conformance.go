@@ -64,6 +64,8 @@ type Suite struct {
 	// Usage is the input and output token count the Answer fake reports,
 	// after the adapter's own accounting.
 	Usage [2]int
+	// ExtraArgs are added to every run, such as a settings directory flag.
+	ExtraArgs []string
 	// Received returns the system prompt and the transcript the fake CLI got,
 	// from what it recorded in home.
 	Received func(t *testing.T, home string) (system, transcript string)
@@ -119,7 +121,7 @@ type Invocation struct {
 	Stdin string
 	// Stdout defaults to a buffer captured in Result.Stdout.
 	Stdout io.Writer
-	// Context defaults to context.Background.
+	// Context defaults to one that is canceled after 10 seconds.
 	Context context.Context
 	// Environ entries are added to PATH, HOME and TMPDIR.
 	Environ []string
@@ -142,7 +144,11 @@ func Exec(t *testing.T, inv Invocation) Result {
 	}
 	ctx := inv.Context
 	if ctx == nil {
-		ctx = context.Background()
+		// A run that hangs fails the test with wrong output instead of
+		// blocking the whole test binary.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
 	}
 	env := append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + tmp}, inv.Environ...)
 	code := cli.Main(ctx, cli.Env{
@@ -188,7 +194,8 @@ func message(role, text string) map[string]any {
 }
 
 func (s Suite) args(scenario Scenario, extra ...string) []string {
-	return append([]string{s.Subcommand, "--" + s.Subcommand + "-path", s.Fakes[scenario]}, extra...)
+	args := append([]string{s.Subcommand, "--" + s.Subcommand + "-path", s.Fakes[scenario]}, s.ExtraArgs...)
+	return append(args, extra...)
 }
 
 func testAnswer(t *testing.T, s Suite) {
@@ -325,14 +332,14 @@ func testUnavailable(t *testing.T, s Suite) {
 	t.Run("explicit path", func(t *testing.T) {
 		missing := filepath.Join(t.TempDir(), "missing-cli")
 		r := Exec(t, Invocation{
-			Args:  []string{s.Subcommand, "--" + s.Subcommand + "-path", missing},
+			Args:  append([]string{s.Subcommand, "--" + s.Subcommand + "-path", missing}, s.ExtraArgs...),
 			Stdin: Call(s.ModelID, UserText("", "Say hello.")),
 		})
 		assertSingleError(t, r, "unavailable", "cannot be run")
 	})
 	t.Run("not on PATH", func(t *testing.T) {
 		r := Exec(t, Invocation{
-			Args:    []string{s.Subcommand},
+			Args:    append([]string{s.Subcommand}, s.ExtraArgs...),
 			Stdin:   Call(s.ModelID, UserText("", "Say hello.")),
 			Environ: []string{"PATH=" + t.TempDir()},
 		})

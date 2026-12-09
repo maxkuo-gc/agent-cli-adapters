@@ -16,6 +16,7 @@ import (
 
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/adapter"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/adapter/claude"
+	"github.com/maxkuo-gc/agent-cli-adapters/internal/adapter/codex"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/conversation"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/modelid"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/protocol"
@@ -31,7 +32,7 @@ const (
 // adapters lists every adapter. Each call creates fresh instances, so flag
 // values never outlive one run.
 func adapters() []adapter.Adapter {
-	return []adapter.Adapter{claude.New()}
+	return []adapter.Adapter{claude.New(), codex.New()}
 }
 
 // Env is what Run needs from the operating system. Tests pass their own.
