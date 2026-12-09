@@ -52,7 +52,7 @@ status: "部分已實作"
 - [x] 一個請求進行中把 Floci 的請求逾時設成很短（例如 2 秒）讓它逾時，逾時後 5 秒內容器裡沒有 `claude` 程序。
 - [ ] 指南從 build 到第一次成功呼叫的每一個指令，都照著執行過一次。
 
-實作進度（2026-12-10）：macOS（Apple 晶片）的 Podman 上，Claude Code 的整條路都驗過：在容器裡登入、經過 Floci 的 `floci-converse.py` 三項通過、重建容器不用重登、2 秒逾時後沒有殘留程序、指南第 5 節的範例原樣執行成功；Codex 驗到沒登入時經過 Floci 回 `AccessDeniedException`。WSL2 的 Docker Desktop（x86_64）上驗到 build、image 內容、volume 擁有者與沒登入的 `AccessDeniedException`。主機的 `~/.claude`、`~/.codex` 用容器的掛載確認：只掛了登入用的 named volume 與 Floci 的資料 volume。還沒做：容器裡的 Codex 登入與回答，以及 Docker Desktop 上一次登入後的成功呼叫（提出者決定先跳過）。
+實作進度（2026-12-10）：macOS（Apple 晶片）的 Podman 上，兩支 CLI 的整條路都驗過：在容器裡登入（Claude Code 貼授權碼、Codex 用 `--device-auth`）、經過 Floci 的 `floci-converse.py` 對 `claude` 與 `codex` 三項都通過、重建容器不用重登、2 秒逾時後沒有殘留程序、指南第 5 節的範例原樣執行成功；要 Codex 執行指令時，turn 裡沒有任何執行指令的項目，回答文字、沒有卡住。WSL2 的 Docker Desktop（x86_64）上驗到 build、image 內容、volume 擁有者與沒登入的 `AccessDeniedException`。主機的 `~/.claude`、`~/.codex` 用容器的掛載確認：只掛了登入用的 named volume 與 Floci 的資料 volume。還沒做：Docker Desktop 上登入後的一次成功呼叫（提出者決定先跳過，桌機的 image 與 volume 留著），以及指南第 6 節的移除指令。
 
 ## 6. 開放問題
 - 無。驗收平台已經定案：macOS 的 Podman（arm64）與 Windows WSL2 的 Docker Desktop（amd64）。

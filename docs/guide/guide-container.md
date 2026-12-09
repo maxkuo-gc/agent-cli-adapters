@@ -96,7 +96,7 @@ Codex：
 docker exec -it -u 1001 floci codex login --device-auth
 ```
 
-畫面會給一個網址與一組代碼。在你自己的瀏覽器打開網址、輸入代碼並登入 ChatGPT（未驗證：容器裡的 Codex 登入還沒實際操作過）。
+畫面會給一個網址與一組代碼。在你自己的瀏覽器打開網址、輸入代碼並登入 ChatGPT（macOS 的 Podman 實測）。
 
 確認登入狀態：
 
