@@ -2,7 +2,7 @@
 
 適用對象：負責發版的開發者，需要會用 `git` 與 `gh`。
 
-這份文件涵蓋怎麼開 release PR、怎麼合併、怎麼打 tag，以及發錯版號時怎麼處理。tag 只標記「哪個 commit 是哪一版」，不會觸發任何部署；專案有部署流程時，另寫一份部署 runbook 並從這裡連過去。
+這份文件涵蓋怎麼開 release PR、怎麼合併、怎麼發版（建執行檔、打 tag、建 GitHub Release），以及發錯版號或發版失敗時怎麼處理。發版產出什麼見 [`../spec/release.md`](../spec/release.md)。
 
 ---
 
@@ -55,7 +55,7 @@
    gh run list --workflow release.yml --limit 3
    ```
 
-   從清單挑**剛剛建立的那一筆**（看建立時間），用它的 ID 跑 `gh run watch <run id>`。直接拿最新一筆可能盯到上一次的 run。job summary 會列出 tag 要指向的 commit、上一個 release，以及這次納入的 commit。
+   從清單挑**剛剛建立的那一筆**（看建立時間），用它的 ID 跑 `gh run watch <run id>`。直接拿最新一筆可能盯到上一次的 run。job summary 會列出 tag 要指向的 commit、上一個 release，以及這次納入的 commit。試算也會用 GoReleaser 建一次四個平台的執行檔，建置失敗會在這一步就看到。
 
 3. 確認無誤後正式建立，把試算時看到的 commit SHA 帶進去：
 
@@ -65,15 +65,23 @@
 
    試算之後有人合併進 main 的話，main 的 HEAD 對不上，workflow 會直接失敗，不會把 tag 打在沒看過的 commit 上。
 
-完成後 `gh release view vX.Y.Z` 會顯示 tag、指向的 commit 與自動產生的 release notes。
+完成後 `gh release view vX.Y.Z` 會顯示 tag、指向的 commit、自動產生的 release notes，以及四個 `agent-cli-adapters_X.Y.Z_<os>_<arch>.tar.gz` 與 `checksums.txt`。
 
 版號格式是 `v<major>.<minor>.<patch>`，可加 `-rc.1` 這類 prerelease 後綴；帶後綴的會標成 prerelease，不會蓋掉 Latest。版號由人決定，workflow 不會從 commit 推算。
 
 ---
 
-## 4. 發錯版號
+## 4. 發版失敗或發錯版號
 
-workflow 拒絕覆蓋已存在的 tag。真的要重發同一個版號：
+發版失敗時先看停在哪一步：
+
+| 停在哪一步 | GitHub 上留下什麼 | 怎麼辦 |
+|---|---|---|
+| 建置發版產物 | 什麼都沒有 | 修好、合進 main 之後重跑第 3 節 |
+| 建立 Release 並掛上執行檔：上傳時失敗 | 一個沒有 tag 的草稿 Release | `gh release delete vX.Y.Z --yes` 刪掉草稿，重跑第 3 節 |
+| 建立 Release 並掛上執行檔：公開時失敗 | 一個掛好執行檔的草稿 Release | 在 Release 頁面確認檔案齊全後按 Publish，或刪掉草稿重跑 |
+
+workflow 拒絕覆蓋已存在的 tag。真的要重發同一個已經公開的版號：
 
 1. 刪掉 Release 與 tag：
 
