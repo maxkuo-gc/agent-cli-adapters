@@ -25,7 +25,7 @@
 | 項目 | 值 |
 |---|---|
 | 平台 | 四個目標平台，`CGO_ENABLED=0` |
-| 壓縮檔 | 每個平台一個 `agent-cli-adapters_<版本號去掉 v>_<os>_<arch>.tar.gz`，裡面是執行檔、`README.md`、`README.zh-TW.md`。授權方式還沒決定，repo 目前沒有 `LICENSE`；決定之後要加進壓縮檔（待確認） |
+| 壓縮檔 | 每個平台一個 `agent-cli-adapters_<版本號去掉 v>_<os>_<arch>.tar.gz`，裡面是執行檔、`README.md`、`README.zh-TW.md` 與授權條款 `LICENSE`（MIT）。v0.1.0 的壓縮檔還沒有 `LICENSE`，下一版起才有 |
 | 校驗 | `checksums.txt`（SHA-256） |
 | 發布到哪 | 這個 repo 的 GitHub Release |
 

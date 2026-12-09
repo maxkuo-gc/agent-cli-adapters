@@ -11,7 +11,7 @@ agent-cli-adapters codex    # Codex CLI
 
 The Bedrock Runtime `cli` backend of [Floci](https://github.com/floci-io/floci), a local AWS emulator, runs this binary once per request: it writes the request to standard input and reads ConverseStream events from standard output. Point a program that calls Bedrock through an SDK such as boto3 at Floci, and it is answered with the Claude or ChatGPT plan you are already signed in to. The protocol is defined by Floci in the CLI Backend section of its Bedrock Runtime documentation (in review in [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593)).
 
-**Status: not released yet.** The first version answers text conversations (system prompt, history, streaming). Tools, images, documents, structured output and extended thinking are rejected with a `ValidationException`.
+**Status: [v0.1.0](https://github.com/maxkuo-gc/agent-cli-adapters/releases/tag/v0.1.0) is out.** Floci's `cli` backend is still in review, so for now Floci has to be built from that branch. This version answers text conversations (system prompt, history, streaming). Tools, images, documents, structured output and extended thinking are rejected with a `ValidationException`.
 
 ## Install
 
@@ -91,6 +91,7 @@ make check     # run before committing; CI runs the same set
 .
 ├── CLAUDE.md                 # generated from .rulesync/rules/overview.md; do not edit
 ├── CONTEXT.md                # domain glossary
+├── LICENSE                   # MIT
 ├── Makefile                  # entry point for every command; make help lists them
 ├── go.mod                    # Go version, dependencies and tools (staticcheck)
 ├── .rulesync/                # the single source of AI rules and skills
@@ -120,3 +121,7 @@ idea -[create-prd]-> PRD -[prd-to-spec]-> spec with work-in-progress tags -> imp
 Branches have two levels: feature branches are squash-merged into `dev`, `dev` is merged into `main` with a merge commit, and releases are tagged by hand. See `CLAUDE.md` and [`docs/runbook/runbook-release.md`](./docs/runbook/runbook-release.md).
 
 Text inside code (comments, error messages, logs) is in English. The README comes in English and Chinese; PRDs, specs and ADRs are written in Chinese. The rules are in `.rulesync/rules/open-source.md`.
+
+## License
+
+MIT. See [`LICENSE`](./LICENSE).
