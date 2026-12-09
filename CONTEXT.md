@@ -6,7 +6,7 @@
 
 ## 用語
 
-**CLI**：轉接器在背後呼叫的命令列工具，目前是 Claude Code CLI（`claude`）與 Codex CLI（`codex`），之後會加 Gemini CLI、Cursor 等。講其中一支時寫全名或指令名稱。
+**CLI**：轉接器在背後呼叫的命令列工具，目前是 Claude Code CLI（`claude`）與 Codex CLI（`codex`），之後會加 Gemini CLI、Cursor 等。講其中一支時寫全名或指令名稱。錯誤訊息裡的固定稱呼是 `Claude Code` 與 `Codex CLI`。只談一支 CLI 的文件（例如 `docs/spec/codex.md`）在開頭寫明之後，可以單講 Codex。
 _Avoid_：單講「Claude」「Codex」（分不清是模型、雲端 API 還是 CLI）；「agent」（太廣）
 
 **轉接器**：這個 repo 的一個子指令，負責一支 CLI，例如 `agent-cli-adapters claude`。它讀 Floci 交來的轉接請求，執行那支 CLI，再把 CLI 的輸出轉成事件印到 stdout。
@@ -22,20 +22,29 @@ _Avoid_：「client」「使用者」（使用者是人）；把 Floci 叫成呼
 _Avoid_：單講「請求」（分不清是轉接請求、它裡面的 Converse body，還是呼叫端打 Floci 的 HTTP 請求）
 
 **Converse body**：轉接請求裡的 `request` 欄位，是呼叫端送給 Floci 的 Converse 請求本文，Floci 原封不動轉過來。
-_Avoid_：「payload」「prompt」（prompt 是轉接器從 Converse body 組出來、交給 CLI 的文字）
+_Avoid_：「payload」「prompt」（轉接器從 Converse body 組出來、交給 CLI 的是系統提示與對話稿）
 
-**事件**：轉接器印到 stdout 的一行 JSON，key 是 ConverseStream 的事件名稱（`messageStart`、`contentBlockDelta` 等）。兩種 operation 都印事件，`Converse` 由 Floci 組成完整回應。
+**系統提示**：Converse body 的 `system` 組成的文字，轉接器交給 CLI 的系統指示（Claude Code 是系統提示檔，Codex 是開 thread 時的 `baseInstructions`）。
+_Avoid_：「system message」（Converse 的訊息只有 user 與 assistant）；「提示詞」（分不清是系統提示還是對話稿）
+
+**對話稿**：轉接器把 Converse body 的多則訊息攤平成的一段文字，交給 CLI 當成這一輪的輸入。只有一則訊息時就是那則的文字。
+_Avoid_：「prompt」「歷史」（歷史只指最後一則之前的訊息）
+
+**事件**：轉接器印到 stdout 的一行 JSON，只有一個 key：ConverseStream 的事件名稱（`messageStart`、`contentBlockDelta` 等），或失敗時的 `error`（這一行叫**錯誤事件**）。兩種 operation 都印事件，`Converse` 由 Floci 組成完整回應。
 _Avoid_：「chunk」「訊息」（訊息是對話裡的一則 message）
 
 **型號 ID**、**CLI 型號**：型號 ID 是轉接請求的 `modelId`，Floci 從呼叫端的 URL 原樣轉來，例如 `us.anthropic.claude-sonnet-4-5-20250929-v1:0`；CLI 型號是轉接器換算後交給 CLI 的，例如去掉跨區前綴、廠商前綴與版本後綴之後的 `claude-sonnet-4-5-20250929`。換算規則寫在 spec。
 _Avoid_：單講「模型」「model」
+
+**執行資料夾**：轉接器每次執行在暫存位置自己建的資料夾，CLI 在這裡啟動，結束時刪掉。不是轉接器的工作目錄，也不是 Floci 開的那個資料夾。
+_Avoid_：「工作目錄」（分不清是轉接器的還是 CLI 的）
 
 **登入方式**：CLI 用哪種身分呼叫模型服務。**訂閱登入**是用 Claude 或 ChatGPT 的付費方案帳號登入 CLI；**API key** 是用各家的 API 金鑰，照用量計費。轉接器只用 CLI 本身已經有的登入，不讀、不存、不轉送任何憑證。
 _Avoid_：單講「帳號」「金鑰」
 
 ## 協定
 
-以 Floci 的 `docs/services/bedrock-runtime.md`〈CLI Backend〉為準，這裡只列會在程式與文件裡反覆出現的值。
+以 Floci 文件的〈CLI Backend〉為準（合併前在 [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593)），這裡只列會在程式與文件裡反覆出現的值。
 
 | 項目 | 值 |
 |---|---|

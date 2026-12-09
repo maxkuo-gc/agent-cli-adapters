@@ -32,7 +32,12 @@ spec 同時寫已上線的行為與已定案、還沒做的行為。還沒做的
 由 `scripts/docs-governance-spec.sh` 產生，不要手改。
 
 <!-- BEGIN_SPEC_DASHBOARD -->
-目前還沒有任何領域規格。
+| 領域檔案 | 標題 | 施工中的 PRD |
+|---|---|---|
+| [`claude.md`](./claude.md) | Claude Code 轉接器 | [`2026-12-09-claude-codex-adapters`](../PRD/2026-12-09-claude-codex-adapters.md) |
+| [`codex.md`](./codex.md) | Codex 轉接器 | [`2026-12-09-claude-codex-adapters`](../PRD/2026-12-09-claude-codex-adapters.md) |
+| [`protocol.md`](./protocol.md) | 協定處理 | [`2026-12-09-claude-codex-adapters`](../PRD/2026-12-09-claude-codex-adapters.md) |
+| [`release.md`](./release.md) | 建置與發版 | [`2026-12-09-claude-codex-adapters`](../PRD/2026-12-09-claude-codex-adapters.md) |
 <!-- END_SPEC_DASHBOARD -->
 
 ## 自動化治理
