@@ -31,7 +31,7 @@ You also need the CLI itself, installed and signed in on the same machine: [Clau
 
 ## Use with Floci
 
-Run Floci on your machine (native binary, JAR or dev mode; the command runs where Floci runs) with:
+Run Floci on your machine (native binary, JAR or dev mode; the command runs where Floci runs; for a container, see [Run in a container](#run-in-a-container)) with:
 
 ```bash
 export FLOCI_SERVICES_BEDROCK_RUNTIME_BACKEND=cli
@@ -67,6 +67,19 @@ What the adapters turn off:
 
 Errors come back as Bedrock errors: not signed in is `AccessDeniedException`, a reached usage limit is `ThrottlingException`, an unknown model or an input that is too long is `ValidationException`, and a CLI that is not installed is `ServiceUnavailableException`.
 
+## Run in a container
+
+`docker/Dockerfile` builds one image with Floci, the adapter, Claude Code and the Codex CLI, for Docker Desktop or Podman on your own machine. You build it yourself on top of a Floci JVM image, sign in to each CLI once inside the container, and the sign-in stays in a named volume:
+
+```bash
+docker build -f docker/Dockerfile --build-arg FLOCI_IMAGE=floci-cli-backend -t floci-cli .
+docker volume create floci-cli-logins
+docker run -d --name floci -p 127.0.0.1:4566:4566 -v floci-cli-logins:/app/cli-logins floci-cli
+docker exec -it -u 1001 floci claude auth login
+```
+
+Building the Floci image, Codex, Podman and troubleshooting: [`docs/guide/guide-container.md`](./docs/guide/guide-container.md) (in Chinese).
+
 ## Scope
 
 - For one person developing on their own machine, with Floci running as a native binary or in dev mode.
@@ -98,6 +111,7 @@ make check     # run before committing; CI runs the same set
 ├── .githooks/pre-commit      # document governance (enabled by make install)
 ├── .github/workflows/        # ci.yml: checks on PRs and after merge; release.yml: manual release with binaries
 ├── .goreleaser.yaml          # release archives for macOS and Linux
+├── docker/Dockerfile         # Floci with the adapter and both CLIs
 ├── docs/
 │   ├── PRD/                  # requirements: what a change does and when it is done
 │   ├── spec/                 # how the system works now
