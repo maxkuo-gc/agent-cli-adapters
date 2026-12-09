@@ -7,6 +7,7 @@ package codex
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -108,6 +110,11 @@ func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Wr
 		}
 		home = filepath.Join(userHome, ".codex")
 	}
+	// Codex exits at once when CODEX_HOME does not exist; it has never been
+	// signed in to there (observed: codex-cli 0.170.0).
+	if _, err := os.Stat(home); errors.Is(err, fs.ErrNotExist) {
+		return out.Fail(adapter.SignedOut(info, "codex login", "CODEX_HOME", a.home))
+	}
 	servers, e := mcpServers(filepath.Join(home, "config.toml"))
 	if e != nil {
 		return out.Fail(e)
@@ -174,10 +181,10 @@ func mcpServers(path string) ([]string, *protocol.Error) {
 // outgoing is a JSON-RPC request, notification (no ID) or error response
 // that the adapter sends.
 type outgoing struct {
-	ID     *int64       `json:"id,omitempty"`
-	Method string       `json:"method,omitempty"`
-	Params any          `json:"params,omitempty"` // one of the *Params structs, or nil
-	Error  *rpcErrorOut `json:"error,omitempty"`
+	ID     json.RawMessage `json:"id,omitempty"`
+	Method string          `json:"method,omitempty"`
+	Params any             `json:"params,omitempty"` // one of the *Params structs, or nil
+	Error  *rpcErrorOut    `json:"error,omitempty"`
 }
 
 type rpcErrorOut struct {
@@ -224,9 +231,11 @@ func isTable(typeName string) bool {
 	return typeName == "" || typeName == "Hash"
 }
 
-// rpcMessage is one JSON-RPC line from app-server.
+// rpcMessage is one JSON-RPC line from app-server. ID stays raw: JSON-RPC
+// allows string IDs, and a request from app-server must be answered with its
+// ID exactly as sent.
 type rpcMessage struct {
-	ID     *int64          `json:"id,omitempty"`
+	ID     json.RawMessage `json:"id,omitempty"`
 	Method string          `json:"method,omitempty"`
 	Params json.RawMessage `json:"params,omitempty"`
 	Result json.RawMessage `json:"result,omitempty"`
@@ -252,6 +261,11 @@ type session struct {
 	wroteText    bool
 	usage        *tokenUsage
 	rateLimitsAt int64
+}
+
+type rateLimitWindow struct {
+	UsedPercent float64 `json:"usedPercent"`
+	ResetsAt    int64   `json:"resetsAt"`
 }
 
 type tokenUsage struct {
@@ -300,9 +314,8 @@ func (s *session) send(method string, params any) {
 	msg := outgoing{Method: method, Params: params}
 	if method != "initialized" {
 		s.nextID++
-		id := s.nextID
-		msg.ID = &id
-		s.pending[id] = method
+		msg.ID = json.RawMessage(strconv.FormatInt(s.nextID, 10))
+		s.pending[s.nextID] = method
 	}
 	s.write(msg)
 }
@@ -319,26 +332,38 @@ func (s *session) write(msg outgoing) {
 
 // handle processes one line from app-server and reports whether the run is over.
 func (s *session) handle(ctx context.Context, line []byte, lineNumber int) (bool, error) {
+	if len(bytes.TrimSpace(line)) == 0 {
+		return false, nil
+	}
 	var msg rpcMessage
 	if err := json.Unmarshal(line, &msg); err != nil {
 		s.req.Logger.LogAttrs(ctx, slog.LevelWarn, "cli_output_unparsable",
 			slog.String("cli", info.Name), slog.Int("line_number", lineNumber))
 		return false, nil
 	}
+	hasID := len(msg.ID) > 0 && string(msg.ID) != "null"
 	switch {
-	case msg.ID != nil && msg.Method != "":
+	case hasID && msg.Method != "":
 		// A request from app-server, such as an approval. Nothing is ever approved.
 		s.write(outgoing{ID: msg.ID, Error: &rpcErrorOut{Code: -32601, Message: "not supported"}})
 		return false, nil
-	case msg.ID != nil:
-		return s.response(ctx, *msg.ID, msg)
+	case hasID:
+		id, err := strconv.ParseInt(string(msg.ID), 10, 64)
+		if err != nil {
+			// Not an ID this adapter sent.
+			return false, nil
+		}
+		return s.response(ctx, id, msg)
 	default:
 		return s.notification(ctx, msg)
 	}
 }
 
 func (s *session) response(ctx context.Context, id int64, msg rpcMessage) (bool, error) {
-	method := s.pending[id]
+	method, ok := s.pending[id]
+	if !ok {
+		return false, nil
+	}
 	delete(s.pending, id)
 	if len(msg.Error) > 0 && string(msg.Error) != "null" {
 		return true, s.fail(ctx, adapter.Rejected(info, method))
@@ -398,22 +423,28 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 	case "thread/tokenUsage/updated":
 		var p struct {
 			TokenUsage struct {
-				Last tokenUsage `json:"last"`
+				Last *tokenUsage `json:"last"`
 			} `json:"tokenUsage"`
 		}
-		if json.Unmarshal(msg.Params, &p) == nil {
-			s.usage = &p.TokenUsage.Last
+		if json.Unmarshal(msg.Params, &p) == nil && p.TokenUsage.Last != nil {
+			s.usage = p.TokenUsage.Last
 		}
 	case "account/rateLimits/updated":
 		var p struct {
 			RateLimits struct {
-				Primary *struct {
-					ResetsAt int64 `json:"resetsAt"`
-				} `json:"primary"`
+				Primary   *rateLimitWindow `json:"primary"`
+				Secondary *rateLimitWindow `json:"secondary"`
 			} `json:"rateLimits"`
 		}
-		if json.Unmarshal(msg.Params, &p) == nil && p.RateLimits.Primary != nil {
-			s.rateLimitsAt = p.RateLimits.Primary.ResetsAt
+		if json.Unmarshal(msg.Params, &p) == nil {
+			// The reset time that matters is the latest among the windows
+			// that are used up; a plan has a short and a weekly window.
+			s.rateLimitsAt = 0
+			for _, w := range []*rateLimitWindow{p.RateLimits.Primary, p.RateLimits.Secondary} {
+				if w != nil && w.UsedPercent >= 100 && w.ResetsAt > s.rateLimitsAt {
+					s.rateLimitsAt = w.ResetsAt
+				}
+			}
 		}
 	case "error":
 		var p struct {
@@ -421,7 +452,7 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 			Error     codexError `json:"error"`
 		}
 		if json.Unmarshal(msg.Params, &p) != nil {
-			return false, nil
+			return true, s.fail(ctx, adapter.Reported(info, ""))
 		}
 		e, name := s.classify(p.Error.CodexErrorInfo)
 		if p.WillRetry && (e == nil || e.Kind != protocol.KindAccessDenied) {
@@ -440,8 +471,9 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 				Error  *codexError `json:"error"`
 			} `json:"turn"`
 		}
+		// A turn that ended in a shape this adapter cannot read still ended.
 		if json.Unmarshal(msg.Params, &p) != nil {
-			return false, nil
+			return true, s.fail(ctx, adapter.Reported(info, ""))
 		}
 		switch p.Turn.Status {
 		case "completed":

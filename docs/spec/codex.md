@@ -54,6 +54,7 @@ codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disabl
 
 | 情況 | 轉接器的動作 |
 |---|---|
+| Codex 資料夾不存在 | `accessDenied`（〈失敗怎麼分類〉的未登入訊息），不啟動。Codex 遇到不存在的 `CODEX_HOME` 會直接以結束碼 1 結束（codex-cli 0.170.0 實測），沒有資料夾就代表沒在那裡登入過 |
 | 沒有 `config.toml` | 照常啟動，不加 MCP 的旗標 |
 | `config.toml` 讀不到（權限不足、是資料夾） | `internal`：`Could not read <路徑>. Fix the file or pass --codex-home.`，不啟動 |
 | `config.toml` 不是合法的 TOML，或 `mcp_servers` 不是表 | `internal`：`Could not parse <路徑>. Fix the file or pass --codex-home.`，不啟動 |
@@ -61,6 +62,7 @@ codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disabl
 
 > **讀不到 `config.toml` 時一定要失敗，不能照常啟動：照常啟動的話，使用者的 MCP 伺服器會被載入，`approvalPolicy` 是 `never`，模型可以不經詢問呼叫那些工具。**
 
+*  **只讀 `<Codex 資料夾>/config.toml`**：系統層的設定檔（例如 `/etc/codex/`）不讀，Codex 會不會載入那裡的 MCP 伺服器沒有驗證過（未驗證）。`config.toml` 裡的 `profile = "<名稱>"` 不用處理：codex-cli 0.170.0 遇到它會把整份 `config.toml` 當成無效、改用預設值（實測），轉接器也不傳 `--profile`。
 *  **名稱有特殊字元時不啟動**：名稱裡的 `.` 會被 `-c` 當成鍵的分隔，`-c` 的鍵怎麼加引號沒有驗證過。關不掉就不能啟動，理由同上。
 *  **驗證方式**：在 `config.toml` 設一個啟動時會寫標記檔的 MCP 伺服器，經轉接器跑完一個轉接請求後標記檔不存在，`config.toml` 沒有被改動。Codex 升版後要重跑（[`release.md`](./release.md)〈CLI 升版之後〉）。
 
@@ -79,8 +81,9 @@ codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disabl
 
 *  **`ephemeral: true`**：不帶的話，每個對話的內容都會寫進 Codex 資料夾，程序結束後還在。
 *  **`baseInstructions` 取代 Codex 內建的系統提示**：有系統提示時放它；沒有時放 `You are a helpful assistant.`。放空字串的效果沒有驗證過。
-*  **app-server 送來的請求**（有 `id` 也有 `method`，例如要求核准）一律回 `{"id": <同一個>, "error": {"code": -32601, "message": "not supported"}}`，不核准任何動作。
-*  **轉接器的請求收到 `error` 回應**：`modelError`，訊息 `Codex CLI failed: it rejected the <方法名稱> request.`。
+*  **app-server 送來的請求**（有 `id` 也有 `method`，例如要求核准）一律回 `{"id": <同一個>, "error": {"code": -32601, "message": "not supported"}}`，不核准任何動作。`id` 原樣帶回，字串也一樣。
+*  **轉接器的請求收到 `error` 回應**：`modelError`，訊息 `Codex CLI failed: it rejected the <方法名稱> request.`。`id` 不是轉接器送過的請求時不理會。
+*  **空白行**：略過，不記 log。
 *  **app-server 在結束之前就關掉 stdout**：`modelError`，訊息 `Codex CLI failed: it ended without a final result (exit code <n>).`。
 
 ### 通知怎麼轉成事件 `[待實作: 2026-12-09-claude-codex-adapters]`
@@ -88,16 +91,19 @@ codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disabl
 | 通知 | 轉接器的動作 |
 |---|---|
 | `item/agentMessage/delta` | `params.delta` 印成一個 `contentBlockDelta`。`params.itemId` 跟上一段不同、而且已經印過文字時，先印一段 `"\n\n"`，避免兩則訊息黏在一起 |
-| `thread/tokenUsage/updated` | 記下 `params.tokenUsage.last` 的 `inputTokens` 與 `outputTokens` |
-| `account/rateLimits/updated` | 記下 `params.rateLimits.primary.resetsAt`，額度用完時寫進訊息（`primary` 是不是用完的那個額度視窗，未驗證） |
+| `thread/tokenUsage/updated` | 記下 `params.tokenUsage.last` 的 `inputTokens` 與 `outputTokens`；沒有 `last` 時保留上一次記的 |
+| `account/rateLimits/updated` | 看 `params.rateLimits` 的 `primary` 與 `secondary` 兩個額度視窗，`usedPercent` 到 100 的那些取最晚的 `resetsAt`，額度用完時寫進訊息；沒有用完的視窗就不寫時間（欄位意義未驗證，沒有真的用完過） |
 | `error`，`params.willRetry` 是 true | 照〈失敗怎麼分類〉看是不是未登入，是就印錯誤事件、結束；不是就繼續等，app-server 會自己重試 |
 | `error`，`params.willRetry` 是 false | 照〈失敗怎麼分類〉印錯誤事件，結束 |
 | `turn/completed`，`params.turn.status` 是 `completed` | 印 `messageStop`，有記到用量就印 `metadata`，結束 |
 | `turn/completed`，`params.turn.status` 是 `failed` | 照〈失敗怎麼分類〉看 `params.turn.error`，印錯誤事件，結束 |
 | `turn/completed`，其他 status | `modelError`：`Codex CLI failed: it reported <status 的值>.`，結束 |
+| `error` 或 `turn/completed` 的 `params` 讀不懂 | `modelError`：`Codex CLI failed: it reported an error.`，結束。不結束的話要等到 Floci 逾時 |
 | 其他通知 | 不處理 |
 
 codex-cli 0.170.0 實測：用量通知在 `turn/completed` 之前送到；失敗時先送 `willRetry` 為 false 的 `error`，再送 `status` 是 `failed` 的 `turn/completed`，兩則的錯誤資訊相同。轉接器處理第一則就結束，不等第二則。
+
+已經印過文字之後才收到 `willRetry` 為 true 的錯誤時，轉接器照樣等 app-server 重試。重試如果從頭重新串流，前面印過的文字收不回來，呼叫端會看到重複的開頭（未驗證，沒有看過串流中途斷線）。
 
 Codex 只送回答文字的片段：`summary` 是 `none`，思考過程不會變成 `item/agentMessage/delta`。一個回答可能有好幾則 agent message（例如先一句開場白再接正文），每則都照上表逐段印出，中間以空行隔開。
 

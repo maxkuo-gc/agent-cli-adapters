@@ -23,14 +23,29 @@ read_rpc() {
 	printf '%s\n' "$line" >> "$HOME/rpc-in.jsonl"
 }
 
+# expect_rpc <text>...: read one line and exit 9 unless it contains every text.
+# The real app-server rejects requests out of order and unknown thread IDs.
+expect_rpc() {
+	read_rpc
+	for want in "$@"; do
+		case "$line" in
+		*"$want"*) ;;
+		*)
+			echo "fake app-server: expected $want in: $line" >&2
+			exit 9
+			;;
+		esac
+	done
+}
+
 handshake() {
-	read_rpc # initialize
+	expect_rpc '"id":1,"method":"initialize"'
 	emit '{"id":1,"result":{"userAgent":"codex_example/0.170.0"}}'
-	read_rpc # initialized
-	read_rpc # thread/start
+	expect_rpc '"method":"initialized"'
+	expect_rpc '"id":2,"method":"thread/start"'
 	emit '{"id":2,"result":{"thread":{"id":"thr_example"},"model":"gpt-example"}}'
 	emit '{"method":"thread/started","params":{"thread":{"id":"thr_example"}}}'
-	read_rpc # turn/start
+	expect_rpc '"id":3,"method":"turn/start"' '"threadId":"thr_example"'
 	emit '{"id":3,"result":{"turn":{"id":"turn_example","status":"inProgress"}}}'
 	emit '{"method":"turn/started","params":{"threadId":"thr_example","turn":{"id":"turn_example"}}}'
 }
