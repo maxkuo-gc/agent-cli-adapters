@@ -1,5 +1,5 @@
 ---
-status: "草稿"
+status: "已確認"
 ---
 
 # PRD: 在容器裡跑 Floci 與轉接器
