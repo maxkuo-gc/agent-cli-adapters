@@ -16,7 +16,7 @@
 
 ## 2. 系統行為與約束
 
-### 怎麼啟動 claude `[待實作: 2026-12-09-claude-codex-adapters]`
+### 怎麼啟動 claude
 
 ```bash
 <claude 的路徑> -p \
@@ -47,7 +47,7 @@
 
 > **用使用者自己的 `~/.claude` 時，`--safe-mode`、`--setting-sources=`、`--strict-mcp-config` 是唯一擋住使用者 MCP 伺服器與 plugin 的東西：少了任何一個，使用者的工具就可能出現在送給模型的請求裡，回答照常成功，不會有任何錯誤。** 這三個旗標擋不擋得住使用者設定的 MCP 伺服器，只在空的設定資料夾實測過，用有 MCP 伺服器的 `~/.claude` 還沒驗證（未驗證）；驗證方式同 [`codex.md`](./codex.md)〈關掉使用者的 MCP 伺服器〉的標記檔做法，列在驗收步驟裡。
 
-### 輸出怎麼讀 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 輸出怎麼讀
 
 stdout 一行一個 JSON，依 `type` 處理：
 
@@ -71,7 +71,7 @@ stdout 一行一個 JSON，依 `type` 處理：
 
 `claude` 的 stdout 結束時還沒有 result 行，就是失敗：`modelError`，訊息 `Claude Code failed: it ended without a final result (exit code <n>).`。result 行的 `subtype` 失敗時也可能是 `success`，**不得（MUST NOT）** 拿 `subtype` 判斷成敗，只看 `is_error`：看錯的話，失敗的請求會被當成成功、回一個空的答案。
 
-### 失敗怎麼分類 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 失敗怎麼分類
 
 只在失敗時分類：result 行 `is_error` 是 true，或沒有 result 行就結束。比對的文字是 result 行的 `result`；沒有 result 行時是 CLI 的 stderr（[`protocol.md`](./protocol.md)〈log 寫什麼〉收進記憶體的那份）。這段文字只拿來分類，不放進錯誤訊息（[`protocol.md`](./protocol.md)〈錯誤種類怎麼選〉）。
 
@@ -79,8 +79,8 @@ stdout 一行一個 JSON，依 `type` 處理：
 
 | 順序 | 文字裡有 | 錯誤種類 | 依據 |
 |---|---|---|---|
-| 1 | `not logged in`、`failed to authenticate`、`invalid api key`；或同時有 `401` 與 `oauth` | `accessDenied` | `Not logged in` 與 `Failed to authenticate` 實測（Claude Code 2.1.x）；`401` 加 `OAuth` 實測，出現前 `claude` 會先自己重試約 4 秒；`invalid api key` 未驗證 |
-| 2 | `issue with the selected model` | `validation`（型號不能用） | 實測（Claude Code 2.1.x） |
+| 1 | `not logged in`、`failed to authenticate`、`invalid api key`；或同時有 `401` 與 `oauth` | `accessDenied` | `Not logged in` 與 `Failed to authenticate` 實測（Claude Code 2.1.x；2.1.337 用空的設定資料夾再確認是 `accessDenied`）；`401` 加 `OAuth` 實測，出現前 `claude` 會先自己重試約 4 秒；`invalid api key` 未驗證 |
+| 2 | `issue with the selected model` | `validation`（型號不能用） | 實測（Claude Code 2.1.x；2.1.337 驗收時再確認） |
 | 3 | `prompt is too long`、`context window`、`context length`、`too many tokens` | `validation`（`Input is too long for requested model.`） | 未驗證，沒看過實際的文字 |
 | 4 | `usage limit`、`rate limit`、`rate_limit`，或前後都不是數字的 `429` | `throttling` | 未驗證，沒有真的用完過 |
 | 5 | 都沒對上，而且這次的額度事件 `status` 是 `rejected` | `throttling` | 未驗證，`rejected` 是否代表用完沒有查證 |
@@ -105,7 +105,7 @@ stdout 一行一個 JSON，依 `type` 處理：
 
 ## 3. 相依與資料合約
 
-### claude 的 stream-json 行 `[待實作: 2026-12-09-claude-codex-adapters]`
+### claude 的 stream-json 行
 
 *  **傳輸方式**：`claude` 的 stdout，一行一個 JSON
 *  **資料結構**（只列轉接器讀的欄位）：

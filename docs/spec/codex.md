@@ -17,7 +17,7 @@
 
 ## 2. 系統行為與約束
 
-### 怎麼啟動 app-server `[待實作: 2026-12-09-claude-codex-adapters]`
+### 怎麼啟動 app-server
 
 ```bash
 CODEX_HOME=<Codex 資料夾> <codex 的路徑> app-server \
@@ -48,7 +48,7 @@ codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disabl
 
 型號本身附帶的工具（例如改檔案用的 `apply_patch`）這組旗標拿不掉，送給模型的請求裡可能還有（未驗證，沒有抓過登入後送出的請求）。sandbox 是唯讀的，模型就算呼叫也寫不了檔；驗收時用「請它列出檔案、執行指令」的提示確認回答只有文字。
 
-### 關掉使用者的 MCP 伺服器 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 關掉使用者的 MCP 伺服器
 
 `app-server` 沒有 `codex exec` 的 `--ignore-user-config`，會載入 `<Codex 資料夾>/config.toml` 裡的 MCP 伺服器，而且在開 thread 時就啟動它們（實測）。轉接器在啟動 app-server 之前讀這個檔，**只讀不改**，把 `mcp_servers` 底下的每一個名稱各加一組 `-c mcp_servers.<name>.enabled=false`。加了之後，MCP 伺服器在開 thread 時不會啟動（codex-cli 0.170.0 實測）。
 
@@ -66,7 +66,7 @@ codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disabl
 *  **名稱有特殊字元時不啟動**：名稱裡的 `.` 會被 `-c` 當成鍵的分隔，`-c` 的鍵怎麼加引號沒有驗證過。關不掉就不能啟動，理由同上。
 *  **驗證方式**：在 `config.toml` 設一個啟動時會寫標記檔的 MCP 伺服器，經轉接器跑完一個轉接請求後標記檔不存在，`config.toml` 沒有被改動。Codex 升版後要重跑（[`release.md`](./release.md)〈CLI 升版之後〉）。
 
-### JSON-RPC 的往來 `[待實作: 2026-12-09-claude-codex-adapters]`
+### JSON-RPC 的往來
 
 轉接器依序送下面四則，每個請求等到它的回應才送下一則。`id` 依序是 1、2、3。
 
@@ -86,7 +86,7 @@ codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disabl
 *  **空白行**：略過，不記 log。
 *  **app-server 在結束之前就關掉 stdout**：`modelError`，訊息 `Codex CLI failed: it ended without a final result (exit code <n>).`。
 
-### 通知怎麼轉成事件 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 通知怎麼轉成事件
 
 | 通知 | 轉接器的動作 |
 |---|---|
@@ -107,7 +107,7 @@ codex-cli 0.170.0 實測：用量通知在 `turn/completed` 之前送到；失�
 
 Codex 只送回答文字的片段：`summary` 是 `none`，思考過程不會變成 `item/agentMessage/delta`。一個回答可能有好幾則 agent message（例如先一句開場白再接正文），每則都照上表逐段印出，中間以空行隔開。
 
-### 失敗怎麼分類 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 失敗怎麼分類
 
 看錯誤資訊的名稱與 `httpStatusCode`，不看 `message` 的文字。由上往下，第一個對上的就是答案：
 
@@ -123,7 +123,7 @@ Codex 只送回答文字的片段：`summary` 是 `none`，思考過程不會變
 
 ## 3. 相依與資料合約
 
-### app-server 的通知 `[待實作: 2026-12-09-claude-codex-adapters]`
+### app-server 的通知
 
 *  **傳輸方式**：`codex app-server` 的 stdout，一行一個 JSON-RPC 訊息
 *  **資料結構**（只列轉接器讀的欄位）：
@@ -159,7 +159,7 @@ type turnCompleted struct {
 }
 ```
 
-### config.toml `[待實作: 2026-12-09-claude-codex-adapters]`
+### config.toml
 
 *  **讀哪裡**：`<Codex 資料夾>/config.toml`，只讀
 *  **讀什麼**：`mcp_servers` 表底下的名稱。TOML 的寫法很多種（`[mcp_servers.x]`、行內表、點分鍵），用 TOML 函式庫（`github.com/BurntSushi/toml`）解析，不自己比對字串

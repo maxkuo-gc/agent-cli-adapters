@@ -24,7 +24,7 @@
 
 ## 2. 系統行為與約束
 
-### 指令與參數 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 指令與參數
 
 ```text
 agent-cli-adapters claude [--model <CLI 型號>] [--claude-path <路徑>] [--claude-config-dir <資料夾>] [--debug]
@@ -51,7 +51,7 @@ Floci 不轉傳額外的環境變數，所以轉接器的設定一律從參數�
 *  **`--version`**：stdout 印一行 `agent-cli-adapters <版本號>`（見 [`release.md`](./release.md)〈版本號從哪來〉），結束碼 0。
 *  **`--help`、`-h`**：放在子指令前印整體用法，放在子指令後印那個子指令的參數，都印到 stderr，結束碼 0。
 
-### 一個轉接請求從頭到尾 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 一個轉接請求從頭到尾
 
 ```mermaid
 sequenceDiagram
@@ -75,7 +75,7 @@ sequenceDiagram
 
 並行由 Floci 管：Floci 的 `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_MAX_CONCURRENCY` 限制同時執行幾支轉接器。每支轉接器是獨立的程序，彼此不協調。
 
-### 轉接請求怎麼讀、怎麼檢查 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 轉接請求怎麼讀、怎麼檢查
 
 轉接器讀到 stdin 結束為止，整段解析成一個 JSON 物件，依序檢查，遇到第一個不過的就停。不過時印 `validation` 錯誤事件、結束碼 1，**不得（MUST NOT）** 啟動 CLI：檢查不過還啟動的話，會用掉訂閱額度回答一個註定失敗的請求。
 
@@ -107,7 +107,7 @@ sequenceDiagram
 *  **`guardrailConfig` 擋下而不忽略**：忽略的話，呼叫端會以為內容有經過 guardrail 過濾。
 *  **不認得的欄位也擋下**：Bedrock 之後新增的欄位可能改變回答的意思，照收不理會讓呼叫端以為它生效了。
 
-### 對話稿怎麼組 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 對話稿怎麼組
 
 `system` 的各個 `text` 區塊用一個空行（`"\n\n"`）接起來，成為系統提示。只有一個區塊時，系統提示就是那個區塊的文字，一字不改。系統提示交給 CLI 的系統指示（各 CLI 交法見 [`claude.md`](./claude.md)、[`codex.md`](./codex.md)），不放進對話稿。沒有 `system` 時系統提示是空字串。
 
@@ -125,7 +125,7 @@ User: <最後一則的文字>
 
 對話稿只從 stdin（Claude Code）或 JSON-RPC 的參數（Codex）交給 CLI，**不得（MUST NOT）** 放進指令參數：參數用 `ps` 就看得到，太長會超過作業系統的參數長度上限，以 `-` 開頭的文字還會被 CLI 當成旗標。
 
-### 型號 ID 怎麼換算 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 型號 ID 怎麼換算
 
 有 `--model` 時直接用它，不看型號 ID。沒有的話依序：
 
@@ -145,7 +145,7 @@ User: <最後一則的文字>
 *  **`openai.` 是這個 repo 的約定**：Bedrock 上沒有對應 Codex 型號的官方 ID。Bedrock 上真的有的 `openai.gpt-oss-120b-1:0` 這類 ID 因為含 `:`，換算後不符合字元限制，回 `validation`。
 *  **應用程式推論設定檔的 ARN**（`application-inference-profile/<亂數 ID>`）取出來的部分不是型號名稱，回 `validation`。
 
-### 事件怎麼印 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 事件怎麼印
 
 stdout 只印事件，一行一個 JSON 物件，**每印一行就整行寫出、不經過緩衝**：有緩衝的話，ConverseStream 的呼叫端要等到緩衝區滿或程序結束才收到文字，看起來跟沒有串流一樣，而且不會有任何錯誤。
 
@@ -160,7 +160,7 @@ stdout 只印事件，一行一個 JSON 物件，**每印一行就整行寫出�
 
 stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log 與除錯訊息：Floci 讀到不認得的一行會讓整個轉接請求失敗。
 
-### 錯誤種類怎麼選 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 錯誤種類怎麼選
 
 失敗時印一行錯誤事件，然後結束 CLI 程序群組、以結束碼 1 退出。Floci 一讀到錯誤事件就依種類回錯誤，之後的結束碼不影響結果；結束碼非 0 是給不經過 Floci、直接執行轉接器的人看的。
 
@@ -195,7 +195,7 @@ stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log �
 *  **不放 CLI 的原始輸出**：錯誤訊息只用上面的固定句子，**不得（MUST NOT）** 夾帶 CLI 的 stderr 或錯誤原文。Floci 會把錯誤訊息回給呼叫端，原文裡有 request id、內部網址，甚至對話稿的片段。
 *  **只比對失敗的輸出**：分類只看 CLI 回報失敗時的訊息與代碼，不看成功的回答。回答裡出現「429」「usage limit」不代表額度用完。
 
-### 子程序的環境變數 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 子程序的環境變數
 
 CLI 的環境變數從空的開始組，只放下表的變數，不從轉接器自己的環境整份複製。
 
@@ -207,7 +207,7 @@ CLI 的環境變數從空的開始組，只放下表的變數，不從轉接器�
 
 > **`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 這類變數不能傳給 CLI：環境裡有它們時，CLI 會改用 API key 照用量計費，而不是用訂閱，而且回答照常成功，不會有任何提示。** 從 Floci 執行時這些變數本來就不在（Floci 也用放行清單），但直接執行轉接器時可能在。
 
-### 執行資料夾 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 執行資料夾
 
 轉接器每次執行在 `TMPDIR`（沒有就用系統預設的暫存位置）底下建一個自己的資料夾，名稱以 `agent-cli-adapters-` 開頭，權限只有自己能讀寫。CLI 在這裡啟動，轉接器要寫的檔（例如 Claude Code 的系統提示檔）只寫在這裡。轉接器結束時刪掉它，失敗與收到 SIGTERM 時也一樣。
 
@@ -215,7 +215,7 @@ CLI 的環境變數從空的開始組，只放下表的變數，不從轉接器�
 
 轉接器被 SIGKILL 時來不及刪，資料夾會留在暫存位置，由作業系統的暫存清理處理。
 
-### 收到 SIGTERM 或 stdout 寫不出去時 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 收到 SIGTERM 或 stdout 寫不出去時
 
 CLI 一律在新的程序群組啟動。轉接器要結束 CLI 時，對整個程序群組送 SIGTERM，1.5 秒內沒有全部結束就送 SIGKILL。
 
@@ -231,7 +231,7 @@ CLI 一律在新的程序群組啟動。轉接器要結束 CLI 時，對整個�
 
 Floci 送 SIGTERM 之後 2 秒會送 SIGKILL 給轉接器與它看過的子孫程序，1.5 秒留了餘裕。只結束 CLI 本身、不結束程序群組的話，CLI 開的子程序（例如 Node 的工作程序）會留在背景繼續用掉額度。轉接器自己被 SIGKILL 時，CLI 雖然在另一個程序群組，仍是轉接器的子孫程序，由 Floci 結束。
 
-### log 寫什麼 `[待實作: 2026-12-09-claude-codex-adapters]`
+### log 寫什麼
 
 log 用 `log/slog` 的 JSON 格式，只寫 stderr，預設只記 warn 以上，`--debug` 時記 debug。
 
@@ -251,24 +251,24 @@ CLI 的 stderr 一律收進記憶體（只留最後 64 KiB），只拿來分類�
 
 ## 3. 相依與資料合約
 
-### 轉接請求的格式 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 轉接請求的格式
 
 *  **傳輸方式**：stdin，一個 JSON 物件，Floci 寫完就關閉
 *  **資料結構**：
 
 ```go
-type Call struct {
+type rawCall struct {
 	ProtocolVersion json.RawMessage `json:"protocolVersion"` // must be the integer 1
 	Operation       json.RawMessage `json:"operation"`       // "Converse" or "ConverseStream"
-	RequestID       string          `json:"requestId"`
-	ModelID         string          `json:"modelId"`
+	RequestID       json.RawMessage `json:"requestId"`
+	ModelID         json.RawMessage `json:"modelId"`
 	Request         json.RawMessage `json:"request"` // the Converse body, unchanged
 }
 ```
 
-`protocolVersion` 與 `operation` 先保留原始的 JSON，錯誤訊息才能照原樣寫出收到的值。
+每個欄位先保留原始的 JSON，依〈轉接請求怎麼讀、怎麼檢查〉的順序逐一檢查型別；錯誤訊息才能照原樣寫出收到的值。`requestId` 不是字串時當成空的，只用在 log。
 
-### 事件的格式 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 事件的格式
 
 *  **傳輸方式**：stdout，JSON Lines，一行一個物件，唯一的 key 是事件名稱或 `error`
 *  **資料結構**（key 底下的值）：

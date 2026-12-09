@@ -25,6 +25,8 @@ agent-cli-adapters --version
 
 用瀏覽器下載的執行檔，macOS 第一次執行時會擋下來。改用 `curl` 下載，或執行 `xattr -d com.apple.quarantine agent-cli-adapters`。
 
+驗收過的版本：Claude Code 2.1.337、codex-cli 0.170.0（[驗收步驟](./docs/runbook/runbook-acceptance.md)）。
+
 同一台電腦上還要裝好並登入 CLI 本身：[Claude Code](https://docs.anthropic.com/en/docs/claude-code)（`claude auth login`）或 [Codex CLI](https://github.com/openai/codex)（`codex login`）。
 
 ## 搭配 Floci

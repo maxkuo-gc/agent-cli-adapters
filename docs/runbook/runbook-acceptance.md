@@ -85,12 +85,12 @@ make acceptance
 4. 另開一個終端機，在這個 repo 執行（需要 [uv](https://docs.astral.sh/uv/)，boto3 由腳本自己宣告）：
 
    ```bash
-   scripts/acceptance/floci-converse.py --model-id us.anthropic.claude-sonnet-4-5-20250929-v1:0
+   scripts/acceptance/floci-converse.py --model-id us.anthropic.claude-sonnet-5-5-v1:0
    ```
 
    三行都是 `ok`、結束碼 0 才算通過。
 
-5. 停掉 Floci，把 `CLI_ARGS` 換成 `codex`（要用另一個 `CODEX_HOME` 時寫成 `codex,--codex-home,<資料夾>`）重新啟動，再跑一次：
+5. 停掉 Floci，把 `CLI_ARGS` 換成 `codex`（要用另一個 `CODEX_HOME` 時寫成 `codex,--codex-home,<資料夾>`）重新啟動，再跑一次。路徑有空白時只把值包進引號，例如 `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS="codex,--codex-home,$HOME/My Codex"`；整個 `"變數=值"` 包進引號的話，zsh 會把它當成指令名稱：
 
    ```bash
    scripts/acceptance/floci-converse.py --model-id openai.gpt-6-sol
@@ -100,6 +100,7 @@ make acceptance
 |---|---|
 | `ServiceUnavailableException`，訊息提到 `was not found on PATH` | Floci 的 `PATH` 找不到 CLI；在轉接器的參數加 `--claude-path` 或 `--codex-path` |
 | `AccessDeniedException` | Floci 執行時的 `HOME` 跟你登入 CLI 時不同，或指錯 `--codex-home` |
+| `ValidationException`，訊息是 `cannot use model` | 你的訂閱用不了這個型號（例如較舊的型號），換一個型號 ID |
 | `ModelErrorException`，`stderr` 欄位有內容 | 轉接器沒有印錯誤事件就失敗了；讀 `stderr` 欄位，再用 `--debug` 重跑 |
 | boto3 `ReadTimeoutError` | boto3 的讀取逾時比 Floci 的請求逾時短；腳本已經設成 330 秒，自己的程式也要調 |
 
