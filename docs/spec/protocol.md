@@ -84,9 +84,9 @@ sequenceDiagram
 | 2 | `protocolVersion` 是整數 1（字串 `"1"`、`1.0`、沒有這個欄位都不算） | `Unsupported protocolVersion <原始的 JSON 值，沒有時寫 missing>; this adapter supports 1.` |
 | 3 | `operation` 是字串 `Converse` 或 `ConverseStream` | `Unsupported operation <原始的 JSON 值，沒有時寫 missing>; expected Converse or ConverseStream.` |
 | 4 | `modelId` 是非空字串，`request` 是 JSON 物件 | `The request is missing modelId or request.` |
-| 5 | Converse body 沒有不支援的欄位（見下表） | `<欄位路徑> is not supported by agent-cli-adapters yet.` |
+| 5 | Converse body 沒有不支援的欄位（見下表）；`system` 是區塊的陣列；每個區塊是物件、`text` 是字串 | `<欄位路徑> is not supported by agent-cli-adapters yet.`；`system is not a list of system blocks.`；`<區塊路徑> is not a valid content block.` |
 | 6 | `messages` 是非空的陣列 | `The request has no messages.` |
-| 7 | 每則訊息的 `role` 是 `user` 或 `assistant`，從第一則開始檢查 | `messages[<i>].role must be user or assistant.` |
+| 7 | 每則訊息是物件、`content` 是陣列，`role` 是 `user` 或 `assistant`，從第一則開始檢查 | `messages[<i>] is not a valid message.`；`messages[<i>].role must be user or assistant.` |
 | 8 | 最後一則的 `role` 是 `user` | `The last message must come from the user.` |
 | 9 | 最後一則至少有一個非空的 `text` 區塊 | `The last message has no text.` |
 | 10 | 型號 ID 換算得出 CLI 型號（〈型號 ID 怎麼換算〉） | 見那一節 |
