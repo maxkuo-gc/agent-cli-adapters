@@ -16,7 +16,7 @@ description: 把已確認的 PRD 寫進 docs/spec/，未上線的行為掛施工
    - 一個句子最多一個 MUST／MUST NOT，留給真的會被踩反的那一條，並寫出違反的後果。
    - 不用 emoji 與圖示。散文裡要說還沒做就寫「尚未實作」。
    - 行為有多條分支或取決於前置狀態時用 GIVEN／WHEN／THEN；單純的規則用敘述句。
-   - 介面與資料表用程式碼區塊精確定義（TypedDict、JSON、SQL）。
+   - 介面與資料表用程式碼區塊精確定義（Go struct、JSON、SQL）。
    - 跨系統流程或狀態轉換畫 Mermaid 圖，語法照 `mermaid-and-timestamp-standards`。
 3. **掛施工標籤**，格式完全照抄，治理腳本靠它比對：
 

@@ -1,6 +1,6 @@
 ---
 name: security-hints
-description: 安全工程準則，使用者沒要求 security review 也要套用。觸發：新增或修改 API、webhook、背景工作；認證、授權、多租戶隔離； 資料庫與儲存的查詢；檔案上傳、URL 抓取、shell 指令、反序列化、HTML 輸出；token、密碼、secret、加密； 金額、額度、庫存、核准這類業務邏輯；新增依賴、CI/CD、容器與雲端權限；LLM 輸出與 agent 工具。 純文字、註解、純樣式的修改只做快速確認。 不適用於：log 怎麼寫、欄位怎麼取（logging-standards，這份只管哪些東西不能進 log、哪些事件要稽核）； 要不要加某個依賴（software-engineering-principles）；prompt、工具說明與評測（llm-agent-development）。
+description: 安全工程準則，使用者沒要求 security review 也要套用。觸發：新增或修改 API、webhook、背景工作；認證、授權、多租戶隔離； 資料庫與儲存的查詢；檔案上傳、URL 抓取、shell 指令、反序列化、HTML 輸出；token、密碼、secret、加密； 金額、額度、庫存、核准這類業務邏輯；新增依賴、CI/CD、容器與雲端權限；LLM 輸出與 agent 工具。 純文字、註解、純樣式的修改只做快速確認。 不適用於：log 怎麼寫、欄位怎麼取（logging-standards，這份只管哪些東西不能進 log、哪些事件要稽核）； 要不要加某個依賴（software-engineering-principles）。
 ---
 # 安全工程準則
 
@@ -36,7 +36,7 @@ description: 安全工程準則，使用者沒要求 security review 也要套�
 
 - 外部輸入在信任邊界就驗完型別、格式、範圍、長度、enum、必填、巢狀深度、集合大小，用 allowlist，不列舉危險字元。
 - SQL／NoSQL 用參數化查詢或 ORM 的結構化 API；動態的欄位名、表名、排序欄位用明確的 allowlist 對照。
-- 系統指令用參數陣列（`subprocess.run([...])`），不用 `shell=True` 拼字串。不可信的輸入不能當成 template、expression、regex（除非有資源上限）、程式碼、SQL 或 shell 片段，也不能進 `eval` 或動態建立函式。
+- 系統指令用 `exec.CommandContext(ctx, name, args...)` 的參數列，不用 `sh -c` 拼字串。不可信的輸入不能當成 template、expression、regex（除非有資源上限）、程式碼、SQL 或 shell 片段。
 
 ### 輸出與瀏覽器
 
@@ -47,11 +47,11 @@ description: 安全工程準則，使用者沒要求 security review 也要套�
 
 - 使用者、webhook、LLM 或 RAG 影響得到的 URL 都是 SSRF 的入口。最安全的是不收任意 URL（讓 client 傳 `provider + resource_id`）。一定要收時，檢查 scheme 與 hostname allowlist，擋私有網段、localhost、link-local、雲端 metadata 位址，並處理 DNS rebinding 與 redirect。
 - 檔案上傳不能只信檔名、副檔名、MIME type 或前端驗證。限制檔案大小、請求總大小、解壓後大小、巢狀深度與處理時間（擋 zip bomb）；用伺服器產生的 object key 儲存，不用原始檔名當路徑，上傳的檔案不能變成可執行。
-- 不對不可信資料做任意物件反序列化（Python 的 `pickle` 就是）。用 JSON 或有 schema 的格式；YAML 用 `yaml.safe_load`；XML 要防 XXE 與 entity expansion；parser 限制輸入大小、深度與時間。
+- 不對不可信資料做任意物件反序列化。用 JSON 或有 schema 的格式，解到明確定義的 struct，不解到 `any` 再依內容決定型別；引入 YAML、XML 這類 parser 前，先確認它對外部實體與任意型別的處理；parser 限制輸入大小、深度與時間（`io.LimitReader`、`context` 逾時）。
 
 ### 加密與 secret
 
-- 不自己設計加密演算法、簽章、密碼雜湊、nonce 或 KDF；用成熟、不容易誤用的 library，加密選 authenticated encryption。token、nonce、重設密碼 token、API key 用密碼學安全的亂數（Python 的 `secrets`），不用一般亂數、時間戳記或流水號。
+- 不自己設計加密演算法、簽章、密碼雜湊、nonce 或 KDF；用成熟、不容易誤用的 library，加密選 authenticated encryption。token、nonce、重設密碼 token、API key 用密碼學安全的亂數（`crypto/rand`），不用 `math/rand`、時間戳記或流水號。
 - 密碼用專門的密碼雜湊演算法儲存。secret（API key、資料庫密碼、OAuth client secret、私鑰、簽章金鑰、webhook secret、雲端 credential）不進 git、Dockerfile 或 image layer、前端 bundle、log、例外訊息、URL query、分析事件、除錯輸出。優先用短效的 workload identity 取代長期固定的 credential；高價值金鑰放 KMS 或 HSM，並能輪替。
 - Session credential 等同密碼：cookie 依需求設 `Secure`、`HttpOnly`、`SameSite`；session 要有到期、登出與撤銷，並防 session fixation。
 
@@ -81,7 +81,7 @@ description: 安全工程準則，使用者沒要求 security review 也要套�
 
 - LLM 輸出永遠是不可信輸入。prompt 裡寫「不要做危險的事」不是授權控制。使用者訊息、上傳檔案、網頁、email、RAG 文件、工具輸出都可能夾帶指令，不能讓它們用自然語言蓋過系統的安全政策；資料與指令分開，高風險決策保留內容來源。
 - 每個工具有明確的能力邊界：給 `read_order(order_id)` 這種窄工具，不給 `execute(command)`。轉帳、改權限、破壞性刪除、正式環境部署、讀 secret、對外發訊息、不可逆操作，要由確定性的 policy 或伺服器端授權把關，必要時要人核准，不能只靠模型判斷。
-- 限制遞迴深度、重試、工具呼叫次數、花費、token、對外請求數與執行時間，避免無限迴圈與成本放大。agent 的其他開發規則見 `llm-agent-development`。
+- 限制遞迴深度、重試、工具呼叫次數、花費、token、對外請求數與執行時間，避免無限迴圈與成本放大。
 
 ## 驗證
 

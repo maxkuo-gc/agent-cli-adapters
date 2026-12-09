@@ -2,7 +2,7 @@ name: Release
 
 # dev → main 合併之後手動執行，在 main 的 HEAD 建 tag 與 GitHub Release。步驟見 docs/runbook/runbook-release.md。
 #
-# 版號由人決定：這支不讀 commit 推算版號、不維護 CHANGELOG、不改 pyproject.toml 的 version。
+# 版號由人決定：這支不讀 commit 推算版號、不維護 CHANGELOG。Go 的版號就是 tag 本身，沒有要改的檔案。
 # release notes 由 GitHub 從上一個 release 到這次的 commit 自動產生。
 #
 # 這個 tag 不會觸發任何 workflow：用 GITHUB_TOKEN 建立的 release 與 tag 不會再觸發

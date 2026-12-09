@@ -1,10 +1,10 @@
 ---
 name: mermaid-and-timestamp-standards
 description: >-
-  管兩件互不相干的事。一是時戳格式：在 API 回應、匯出檔、報表、log 欄位裡寫時間，或用 Python 產生時間時套用，
+  管兩件互不相干的事。一是時戳格式：在 API 回應、匯出檔、報表、log 欄位裡寫時間，或用 Go 產生時間時套用，
   使用者說「時間格式」「時區差了幾小時」時用。二是 Mermaid 語法：在 Markdown 的 mermaid 區塊或 *.mmd 檔畫圖時套用，
   避免在 GitHub、IDE 預覽與 mermaid-cli 之間解析失敗，使用者說「畫流程圖」「畫架構圖」「Mermaid 渲染不出來」時用。
-  不適用於資料庫的時間欄位與按日統計（「按日統計對不上」用 database-design-management）、要貼進簡報的圖（用 slide-svg）。
+  不適用於要貼進簡報的圖。
 ---
 
 # 時戳與 Mermaid 圖的寫法
@@ -21,14 +21,17 @@ description: >-
 - **一個專案只選一種寫法**：全部 UTC（`Z`），或全部用同一個當地時區的位移。選哪一種寫進 `docs/spec/`，整個 API 不混用。混用時，同一個時刻在兩個欄位裡看起來差了幾小時，前端比對與排序會出錯。
 - 小數秒的位數也統一（例如一律到秒），不要有的欄位帶毫秒、有的不帶。
 
-### Python 裡怎麼產生
+### Go 裡怎麼產生
 
-- 一律用帶時區的 datetime：`datetime.now(UTC)`，或 `datetime.now(ZoneInfo(...))` 帶業務所在的時區（例如 `ZoneInfo("Asia/Taipei")`），輸出用 `.isoformat(timespec="seconds")`。注意 UTC 印出來是 `+00:00` 不是 `Z`，兩者同義；專案選了 `Z` 就要在序列化那一層統一換掉，不要兩種字樣並存。
-- 不用 `datetime.now()`（沒有時區）與 `datetime.utcnow()`（Python 3.12 起 deprecated，回傳的也是沒有時區的物件）。沒有時區的 datetime 跟有時區的比大小會丟 `TypeError`，`isoformat()` 印出來也不帶位移。
+- 這個專案對外一律用 UTC。取時間用 `time.Now().UTC()`，對外輸出用 `t.Format(time.RFC3339)`，印出來是 `2025-12-19T10:00:06Z`。要改用業務所在的時區時，用 `t.In(loc)`，印出來帶 `+08:00` 這類位移，並照上面的規則整個 API 統一。
+- 不用沒有 `.UTC()` 的 `time.Now()` 直接對外輸出：它帶的是執行那台機器的本地時區，同一支程式在不同機器上印出不同的位移。
+- 要小數秒時，用固定位數的 layout，例如 `2006-01-02T15:04:05.000Z07:00`（毫秒）。不用 `time.RFC3339Nano`：它會去掉尾端的 0，小數位數隨值變動。
+- 比較時間用 `Equal`、`Before`、`After`，不用 `==`：`==` 連時區與單調時鐘讀數都一起比，同一個時刻會比出不相等。
+- 量經過的時間用 `start := time.Now()` 與 `time.Since(start)`，不要拿呼叫過 `.UTC()` 的值當 `start`：`.UTC()` 會丟掉單調時鐘讀數，系統時鐘被調整時量到的時間會不準。
 
 ### 按日期分組前先換時區
 
-在資料庫按日統計，或把日期跟時刻並列給人看時，先換成業務所在的時區再取日期，不要直接用 `created_at::date`。寫法與原因見 `database-design-management`〈時間〉。
+按日統計，或把日期跟時刻並列給人看時，先換成業務所在的時區再取日期（`t.In(loc).Format("2006-01-02")`），不要直接取 UTC 的日期。台灣凌晨 0 點到 8 點的事件，UTC 的日期還是前一天。
 
 ## Mermaid
 
@@ -49,17 +52,17 @@ description: >-
 
 ```mermaid
 flowchart LR
-  API["API 服務 (FastAPI)"]
-  DB[(PostgreSQL)]
-  Worker[背景工作]
-  API --> DB
-  Worker --> DB
+  Floci["Floci (Bedrock 模擬)"]
+  Adapter[agent-cli-adapters]
+  CLI[claude 或 codex]
+  Floci --> Adapter
+  Adapter --> CLI
   subgraph L_LEGEND [圖例]
-    L_SVC[服務]
-    L_DB[(資料庫)]
+    L_OWN[本專案的程式]
+    L_EXT[外部程式]
   end
   classDef Node_Service fill:#EEF2F7,stroke:#2E4A6B
-  classDef Node_DB fill:#F1F2F6,stroke:#5B6787
-  class API,Worker,L_SVC Node_Service
-  class DB,L_DB Node_DB
+  classDef Node_External fill:#F1F2F6,stroke:#5B6787
+  class Adapter,L_OWN Node_Service
+  class Floci,CLI,L_EXT Node_External
 ```

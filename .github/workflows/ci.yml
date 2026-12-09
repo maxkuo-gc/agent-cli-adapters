@@ -27,7 +27,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      python: ${{ steps.filter.outputs.python }}
+      go: ${{ steps.filter.outputs.go }}
       docs: ${{ steps.filter.outputs.docs }}
       agent-config: ${{ steps.filter.outputs.agent-config }}
       shell: ${{ steps.filter.outputs.shell }}
@@ -39,13 +39,13 @@ jobs:
           # 每組都含 ci.yml 與 Makefile：只改檢查方式本身的 PR 也要跑一次被改的檢查，
           # 否則那幾個 job 會全部 skip，而 CI 顯示通過。
           filters: |
-            python:
-              - 'src/**'
-              - 'tests/**'
-              - '**/*.py'
-              - 'pyproject.toml'
-              - 'uv.lock'
-              - '.python-version'
+            go:
+              - 'cmd/**'
+              - 'internal/**'
+              - '**/*.go'
+              - '**/testdata/**'
+              - 'go.mod'
+              - 'go.sum'
               - 'Makefile'
               - '.github/workflows/ci.yml'
             docs:
@@ -66,21 +66,21 @@ jobs:
               - '.githooks/**'
               - '.github/workflows/ci.yml'
 
-  python:
+  go:
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true'
+    if: github.event_name != 'pull_request' || needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Python 版本由 uv 讀 .python-version，CI 與本機用同一個版本。
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      # Go 版本讀 go.mod，CI 與本機用同一個版本。staticcheck 鎖在 go.mod 的 tool，不另外安裝。
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          enable-cache: true
-      # --locked：照 uv.lock 裝。不鎖的話上游一發新版，所有 PR 會同時紅，而且跟 PR 本身無關。
-      - run: uv sync --locked
+          go-version-file: go.mod
       - run: make format-check
-      - run: make type-check
+      - run: make vet
+      - run: make lint
+      - run: make mod-check
       - run: make test-cov
 
   docs:
@@ -139,7 +139,7 @@ jobs:
   # 失敗或取消才擋。新增 job 時記得加進 needs。
   ci-ok:
     if: always()
-    needs: [changes, python, docs, agent-config, shell, hygiene]
+    needs: [changes, go, docs, agent-config, shell, hygiene]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

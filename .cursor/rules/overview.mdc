@@ -7,8 +7,7 @@ globs: **/*
 
 # CLAUDE.md
 
-<!-- 開新專案時填：專案名稱與一句話定位、誰負責什麼。填完刪掉這行註解。 -->
-**<專案名稱>**：<一句話講這個專案做什麼、給誰用>。專案介紹與開發流程見 [`README.md`](./README.md)；動手前先讀 [`CONTEXT.md`](./CONTEXT.md) 建立網域詞彙，用容易歧義的詞之前先對照它的 `_Avoid_` 清單。
+**agent-cli-adapters**：讓寫程式用的 CLI（Claude Code、Codex，之後加 Gemini CLI、Cursor 等）回答 Bedrock Converse 請求的轉接器。一支 Go 執行檔，每支 CLI 一個子指令；Floci 的 `cli` 後端每個請求執行它一次，從 stdin 交出請求、從 stdout 讀回 ConverseStream 事件。協定由 Floci 定義，這個 repo 只實作轉接器，Floci 那一層（Java）不在這裡。專案介紹與開發流程見 [`README.md`](./README.md)；動手前先讀 [`CONTEXT.md`](./CONTEXT.md) 建立網域詞彙，用容易歧義的詞之前先對照它的 `_Avoid_` 清單。
 
 ## 文件權威順序
 
@@ -33,19 +32,7 @@ globs: **/*
 
 ## 驗證信心的層級
 
-<!-- 開新專案時檢查：沒有部署環境或外部服務的專案（例如函式庫、本機工具），刪掉前兩段與表格，只留最後一段。 -->
-
-單元測試會 mock 掉外部服務、SDK 與資料庫，所以**權限、SDK 內部行為、冷啟動、網路設定這類問題只有真的部署、打真實請求才看得到**。改動牽涉這些時，測試全過不代表能上線，要在部署環境打一次真實請求才算驗證完成。
-
-注意：**用個人帳號的 CLI 手動驗證會給出假通過。** 個人身分通常是管理員，服務用的是自己的角色。CLI 全過只證明「設定對了」，不證明「服務有權限這樣呼叫」；少一條權限的症狀常常是每個請求都 5xx，看起來像下游壞了。
-
-另外三種「功能看起來正常、設定檢查乾淨、資源狀態健康」的陷阱，各要靠不同的東西抓：
-
-| 要抓什麼 | 靠什麼 |
-|---|---|
-| 預設值不對（某個選項的預設只支援英文、只開了一半的功能） | 跟參考實作或官方文件**逐欄位比對設定** |
-| 權限不足 | **走服務自己身分的真實請求** |
-| 規則類設定有一條寫錯 | 跑**完整的測試矩陣**，不要抽樣 |
+`go test` 用假的 CLI（`testdata/` 裡的假執行檔），印的是我們以為 CLI 會印的東西，所以**全綠只證明轉接器照我們的假設運作，不證明真的 `claude`、`codex` 也這樣輸出**。CLI 升版常常無聲地改旗標與輸出格式。改動牽涉 CLI 的旗標、輸出解析、錯誤分類或協定時，要對真的 CLI 跑一次驗收，並且接上 Floci 的 `cli` 後端打一次真實的 Converse 與 ConverseStream 請求，才算驗證完成。
 
 量一個觀測點得到的結論，不要直接套到其他點上：同一個函式的不同出口、同一個設定的不同環境，行為可能不一樣。寫比對兩個集合的檢查時，一定要同時印出樣本數與失敗數；兩邊都是空集合時差集也是空的，看起來跟「完全一致」一模一樣。
 
@@ -55,20 +42,7 @@ globs: **/*
 - commit 照 `conventional-commits` skill：英文、祈使句。stage 時列出路徑，不要 `git add -A`。commit 前跑 `make check`。
 - PR 標題與描述用 `generate-pr-message` skill。一個功能拆成好幾支互相疊著的 PR 時，照 [`docs/runbook/runbook-stacked-prs.md`](./docs/runbook/runbook-stacked-prs.md)。
 - release PR、changelog 這類「一個變更一句話」的清單用 `change-summary` skill。
-- 長命分支合併 `dev` 前後，檢查 git 不會報衝突的撞號（migration revision、ADR 編號、索引表的列），見 `development-workflow`〈合併前檢查會靜默撞號的東西〉。
-<!-- 開新專案時填：git 作者 email 的規定（例如公司網域），沒有就刪掉這行註解。 -->
-
-## 上線與環境
-
-<!-- 開新專案時填：有哪些環境（例如本機、測試、預發、正式）、怎麼部署、新功能上線要誰同意。沒有部署環境的專案刪掉這一節。 -->
-
-| 項目 | 值 |
-|---|---|
-| 環境 | <本機／測試／預發／正式，各自的用途> |
-| 部署方式 | <誰部署、用什麼部署、部署 runbook 的路徑> |
-| 新功能要誰同意才打開 | <利害關係人> |
-
-變更類型與功能開關的規則見 `development-workflow`〈什麼要包功能開關、什麼部署就生效〉。
+- 長命分支合併 `dev` 前後，檢查 git 不會報衝突的撞號（ADR 編號、索引表的列），見 `development-workflow`〈合併前檢查會靜默撞號的東西〉。
 
 ## 寫文件
 
@@ -94,12 +68,11 @@ globs: **/*
 
 ## 文件地圖
 
-<!-- 開新專案時填：每加一份重要文件就在這裡加一列，讓人與 agent 從「需要什麼」找到「去哪裡」。要改這張表就改 .rulesync/rules/overview.md。 -->
-
 | 需要什麼 | 去哪找 |
 |---|---|
 | 專案介紹、開發流程、指令 | `README.md`、`make help` |
 | 網域詞彙 | `CONTEXT.md` |
+| 轉接器要遵守的協定（外部，Floci 定義） | Floci repo 的 `docs/services/bedrock-runtime.md`〈CLI Backend〉，還在 floci-io/floci#10593 |
 | 進行中的需求 | `docs/PRD/` |
 | 系統現況規格 | `docs/spec/` |
 | 架構決策 | `docs/adr/` |
@@ -107,4 +80,5 @@ globs: **/*
 | 角色指南 | `docs/guide/` |
 | 調查與量測報告 | `docs/reports/` |
 | 協作慣例（溝通、執行、授權邊界） | `.rulesync/rules/working-agreements.md`（產生 `.claude/rules/working-agreements.md`） |
+| 開源規則（用什麼語言、註解怎麼寫、什麼不能進 repo） | `.rulesync/rules/open-source.md`（產生 `.claude/rules/open-source.md`） |
 | 這份文件的來源 | `.rulesync/rules/overview.md`，改完跑 `make rulesync` |

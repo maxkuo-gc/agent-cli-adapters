@@ -5,7 +5,7 @@ description: >-
   同一組 if/else 散在多處、加一個供應商要改很多檔案、下游故障拖垮整個服務、重送造成重複寫入、新舊版本要同時在線。
   review 時看到提案寫了 pattern 名稱也用。
   還沒有症狀、只是在想要不要加一層抽象時，看 software-engineering-principles；
-  Python 模組怎麼注入協作者、初始化放哪，看 python-fastapi-development 與 code-quality-standards。
+  Go 套件怎麼注入協作者、初始化放哪，看 code-quality-standards。
 ---
 
 # Design pattern 選型
@@ -17,8 +17,8 @@ Pattern 是已命名的解法，用來談問題、查資料、跟同事對齊。
 | 該不該引入這層抽象 | `software-engineering-principles`〈只做目前需求要的（YAGNI）〉 |
 | 這個症狀叫什麼、怎麼解、不解什麼 | 本檔 |
 | 型別怎麼標、要不要為它寫測試 | `code-quality-standards` |
-| 有副作用的初始化放哪、依賴怎麼宣告 | `code-quality-standards`〈import 不可以有副作用〉〈依賴宣告〉 |
-| Web API 的組裝根與注入（`create_app()`、`Depends`） | `python-fastapi-development` |
+| 有副作用的初始化放哪、依賴怎麼宣告 | `code-quality-standards`〈載入套件時不可以有副作用〉〈依賴宣告〉 |
+| 組裝根與注入（最上層 `Run` 建立協作者並往下傳） | `code-quality-standards`〈載入套件時不可以有副作用〉 |
 | 要不要留決策紀錄 | `adr-madr` |
 
 只有一個實作、幾個簡單分支、或還看不到第二個真實 use case 時，直接寫，不用選 pattern。
@@ -52,12 +52,12 @@ Pattern 是已命名的解法，用來談問題、查資料、跟同事對齊。
 
 - 介面、註冊表、動態載入要不要建，照 `software-engineering-principles`〈只做目前需求要的（YAGNI）〉的抽象門檻。
 - 只取需要的那一半是常態。例如一串依序執行的檢查寫成 step 函式的清單，就已經是 Chain of Responsibility 的形狀；沒有動態註冊的需求，就停在清單。
-- 判斷有沒有接縫：測試要換掉協作者，唯一辦法是 `monkeypatch` 模組屬性，就是沒有接縫，這時注入（Strategy、依賴反轉）在解真問題。已經能從建構子傳 fake 進去，就不必再加一層。
+- 判斷有沒有接縫：測試要換掉協作者，唯一辦法是在測試裡改套件層級的變數（例如把 `var execCommand = exec.Command` 換掉），就是沒有接縫，這時注入（Strategy、依賴反轉）在解真問題。已經能從建構子傳 fake 進去，就不必再加一層。
 - 「以後可能有第二個」是 Hypothesis，照 `software-engineering-principles`〈證據等級〉標出來。
 
 ### 4. 決定要不要留紀錄
 
-- 只影響單一模組內部（多一個 Protocol、`if/else` 換成 Strategy）：PR 描述寫症狀與證據就夠。
+- 只影響單一模組內部（多一個 interface、`if/else` 換成 Strategy）：PR 描述寫症狀與證據就夠。
 - 跨服務、或改變失敗模式（Saga、Outbox、Circuit Breaker、CQRS、換掉既有的一致性做法、選 fail-open 或 fail-closed）：照 `adr-madr` 寫 ADR，寫清楚沒選的選項。
 - 跨服務一致性類（Saga、Outbox、Idempotency）牽涉資料完整性，選錯的後果是資料錯，要走 ADR，不在 PR 裡順手決定。
 
@@ -67,10 +67,10 @@ Pattern 是已命名的解法，用來談問題、查資料、跟同事對齊。
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Strategy／依賴反轉                            | 具體實作在組裝的地方（composition root）注入，測試能直接傳 fake                                                                                          |
 | Factory／組裝根                               | 依賴寫成一個明確的型別，不在工廠函式上長出一串 optional 參數。「這個 app 依賴什麼」要讀一個型別就答得出來，不必追預設值                                    |
-| Singleton／Application Scope                  | 在應用程式啟動時建立（`create_app()`、lifespan），對外只給窄介面。import 一個模組時不建連線、不打 API、不寫環境變數（見 `code-quality-standards`〈import 不可以有副作用〉） |
+| Singleton／Application Scope                  | 在最上層的 `Run` 建立並往下傳，對外只給窄介面。載入套件時（`init()` 與套件層級的初始化）不建連線、不打 API、不寫環境變數（見 `code-quality-standards`〈載入套件時不可以有副作用〉） |
 | Object Pool                                   | 用 driver 或 client 內建的連線池                                                                                                                         |
-| Decorator                                     | 用組合包一層，對外介面不變。Python 的 `@decorator` 是語法，可以拿來實作它，也常拿來做註冊這類無關的事；討論時講清楚指哪一個                               |
-| Repository                                    | 業務層依賴資料存取的 Protocol，不直接碰 ORM                                                                                                             |
+| Decorator                                     | 用組合包一層，對外介面不變。標準庫的 `io.Reader` 一層包一層（例如 `bufio.NewReader`）就是這個形狀                               |
+| Repository                                    | 業務層依賴資料存取的 interface，不直接碰 ORM                                                                                                             |
 | Retry／Circuit Breaker／Rate Limiter／Timeout | 參數從設定讀，改值不用改程式碼；重試次數與等待時間都有上限                                                                                              |
 | Retry 的邊界                                  | 只重放可以安全重放的呼叫：還沒送出任何回應內容、沒有副作用、或帶冪等鍵。串流一開始就不重試，否則一次失敗會變成重複或截斷的回應                           |
 | Fail-Open／Fail-Closed                        | 明確選一個並寫下理由；fail-open 每次放行都留 log 或 metric                                                                                               |
@@ -92,13 +92,12 @@ Pattern 是已命名的解法，用來談問題、查資料、跟同事對齊。
 
 - 連線池、執行緒池是 Object Pool，解的是重用數量有限、建立昂貴的資源。它們通常全應用只有一份，那是 Application Scope 的事，不是叫它 Singleton 的理由。
 - Observer 在同一個 process 內通知訂閱者；Pub/Sub 跨 process、經過 broker。兩者都不管重送、順序、確認與失敗恢復。
-- GoF 的 Decorator 與 Python 的 `@decorator`，見上表。
 
 ## 限制
 
 - 引入抽象的理由要是指得出來的症狀或已確認的需求。「這是常見 pattern」不算理由。
 - retry、限流、連線池、佇列、序列化、認證優先用成熟實作（`software-engineering-principles`〈先用成熟方案〉）。
-- Pattern 的形狀要守既有的分層與 import 規則，有副作用的初始化留在應用程式啟動階段（`code-quality-standards`〈import 不可以有副作用〉）。
+- Pattern 的形狀要守既有的分層與 import 規則，有副作用的初始化留在應用程式啟動階段（`code-quality-standards`〈載入套件時不可以有副作用〉）。
 - 牽涉外部輸入、認證授權、多租戶隔離的實作，另外照 `security-hints`；牽涉高頻路徑的照 `performance-engineering`，效能宣稱要有量測。
 - 需求模糊到判斷不了要不要抽象（例如「以後會不會再加一家供應商」沒人說得準）時，先問使用者，不自己選一個假設就開始抽象。
 
@@ -118,7 +117,7 @@ Pattern 是已命名的解法，用來談問題、查資料、跟同事對齊。
 
 **應該做到**：
 
-- **供應商**：第二家是 Fact，「以後還會加」是 Hypothesis。一個 Protocol＋在組裝的地方注入兩個實作就夠；拒絕註冊表與動態載入。
+- **供應商**：第二家是 Fact，「以後還會加」是 Hypothesis。一個 interface＋在組裝的地方注入兩個實作就夠；拒絕註冊表與動態載入。
 - **module 層的全域 client**：import 時就建連線，改成在應用程式啟動時建立。名稱也要更正：要解的是連線重用，那是 Object Pool，用 HTTP client 內建的連線池。
 - **逾時**：已經出現的症狀（Fact）。加 timeout，評估 Retry＋Backoff＋Jitter 與 Circuit Breaker。先確認發簡訊能不能安全重放：逾時不代表沒送出，盲目重試會讓使用者收到兩封，所以要帶冪等鍵，或只重試確定沒送出的錯誤。參數從設定讀。這改變了失敗模式，要寫 ADR，並決定 breaker 自己失效時 fail-open 還是 fail-closed、放行怎麼被看見。
 - **webhook 重複寫入**：這是冪等問題，牽涉資料完整性，優先序排在供應商抽象之前。要說明 Observer、Pub/Sub 不解重送。

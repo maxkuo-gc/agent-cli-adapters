@@ -1,31 +1,46 @@
-# <專案名稱>
+# agent-cli-adapters
 
-<!--
-  開新專案時填：這份是網域詞彙表，給人與 agent 在寫文件、寫程式、溝通之前對齊用語。
-  每個詞條三部分：粗體的詞、一段定義（範圍、識別方式、跟相近的詞差在哪）、_Avoid_ 列出不要用的說法與原因。
-  只收「會被誤用或有歧義」的詞，不是所有名詞都要進來。下面兩條是寫法示範，填完刪掉。
--->
+讓寫程式用的 CLI 回答 Bedrock Converse 請求的轉接器。Floci 的 `cli` 後端每個請求執行一次這支執行檔；協定由 Floci 定義，這個 repo 只實作轉接器。
 
-<一句話講這個專案是什麼、各方誰負責什麼。>
+這份是網域詞彙表，只收會被誤用或有歧義的詞。每條是粗體的詞、一段定義、_Avoid_ 列出不要用的說法與原因。
 
 ## 用語
 
-**會員編號**：
-會員的唯一識別，系統內部一律叫 `member_id`（字串）。空字串代表訪客，所以內部只有「會員」與「訪客」兩種狀態，沒有第三種。外部 API 若用別的欄位名，只在進入系統的那一層翻譯一次，往下每一層都只有 `member_id`。
-_Avoid_：`user_id`、`uid`（外部欄位名，不要帶進內部）；把「沒有會員編號」當成錯誤（那是訪客）
+**CLI**：轉接器在背後呼叫的命令列工具，目前是 Claude Code CLI（`claude`）與 Codex CLI（`codex`），之後會加 Gemini CLI、Cursor 等。講其中一支時寫全名或指令名稱。
+_Avoid_：單講「Claude」「Codex」（分不清是模型、雲端 API 還是 CLI）；「agent」（太廣）
 
-**延遲**：
-單獨說「延遲」時指**整輪延遲**：從伺服器收到請求到回應最後一個位元組送出。其他口徑一律指名：
+**轉接器**：這個 repo 的一個子指令，負責一支 CLI，例如 `agent-cli-adapters claude`。它讀 Floci 交來的轉接請求，執行那支 CLI，再把 CLI 的輸出轉成事件印到 stdout。
+_Avoid_：「包裝腳本」（指 Floci 文件裡的 Python 範例，不是這裡的 Go 程式）；「plugin」「driver」
 
-| 口徑 | 指什麼 |
-|---|---|
-| 整輪延遲 | 收到請求 → 回應結束 |
-| 首字延遲 | 收到請求 → 第一個有內容的回應片段 |
-| 首位元組延遲 | 負載平衡器量到的 time-to-first-byte |
+**`cli` 後端**：Floci 的 Bedrock Runtime 後端之一（另外兩個是 `stub` 與 `proxy`），每個請求執行設定好的指令一次。轉接器就是給它執行的指令。
+_Avoid_：寫成「CLI 後端」或單講「後端」（跟上面的 CLI 混在一起；Floci 的設定值是小寫的 `cli`）
 
-幾種口徑的數值可以差好幾倍，跨團隊溝通時不指名就會各說各話。
-_Avoid_：「回應時間」（沒有指名口徑）
+**呼叫端**：打 Floci 的程式，例如用 boto3 呼叫 Converse 的應用程式或 agent 框架。從轉接器的角度，執行它的是 Floci，不是呼叫端。
+_Avoid_：「client」「使用者」（使用者是人）；把 Floci 叫成呼叫端
+
+**轉接請求**：Floci 寫進轉接器 stdin 的那一個 JSON 物件，含 `protocolVersion`、`operation`、`requestId`、`modelId` 與 `request`。
+_Avoid_：單講「請求」（分不清是轉接請求、它裡面的 Converse body，還是呼叫端打 Floci 的 HTTP 請求）
+
+**Converse body**：轉接請求裡的 `request` 欄位，是呼叫端送給 Floci 的 Converse 請求本文，Floci 原封不動轉過來。
+_Avoid_：「payload」「prompt」（prompt 是轉接器從 Converse body 組出來、交給 CLI 的文字）
+
+**事件**：轉接器印到 stdout 的一行 JSON，key 是 ConverseStream 的事件名稱（`messageStart`、`contentBlockDelta` 等）。兩種 operation 都印事件，`Converse` 由 Floci 組成完整回應。
+_Avoid_：「chunk」「訊息」（訊息是對話裡的一則 message）
+
+**型號 ID**、**CLI 型號**：型號 ID 是轉接請求的 `modelId`，Floci 從呼叫端的 URL 原樣轉來，例如 `us.anthropic.claude-sonnet-4-5-20250929-v1:0`；CLI 型號是轉接器換算後交給 CLI 的，例如去掉跨區前綴、廠商前綴與版本後綴之後的 `claude-sonnet-4-5-20250929`。換算規則寫在 spec。
+_Avoid_：單講「模型」「model」
+
+**登入方式**：CLI 用哪種身分呼叫模型服務。**訂閱登入**是用 Claude 或 ChatGPT 的付費方案帳號登入 CLI；**API key** 是用各家的 API 金鑰，照用量計費。轉接器只用 CLI 本身已經有的登入，不讀、不存、不轉送任何憑證。
+_Avoid_：單講「帳號」「金鑰」
 
 ## 協定
 
-<!-- 跨系統的訊息種類、狀態值等。沒有就刪掉這一節。 -->
+以 Floci 的 `docs/services/bedrock-runtime.md`〈CLI Backend〉為準，這裡只列會在程式與文件裡反覆出現的值。
+
+| 項目 | 值 |
+|---|---|
+| 協定版本 | `protocolVersion: 1` |
+| `operation` | `Converse`、`ConverseStream` |
+| 事件名稱 | `messageStart`、`contentBlockStart`、`contentBlockDelta`、`contentBlockStop`、`messageStop`、`metadata` |
+| 錯誤種類（`error.kind`） | `validation`、`accessDenied`、`throttling`、`timeout`、`unavailable`、`modelError`、`internal` |
+| 結束方式 | 逾時或呼叫端斷線時 Floci 送 SIGTERM，2 秒後 SIGKILL |

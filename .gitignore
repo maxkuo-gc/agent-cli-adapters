@@ -1,27 +1,19 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-coverage.xml
-htmlcov/
-*.egg-info/
-dist/
-build/
+# Go：make build 的輸出、發版工具的輸出、測試與覆蓋率的產物
+/bin/
+/dist/
+coverage.out
+*.test
 
 # 環境變數與機密：只進版控範例檔
 .env
 .env.*
 !.env.example
 
-# 本機暫存：交接文件（handoff skill）、實驗輸出、評測結果
-tmp/
+# 每個人自己要擋的私人詞彙（客戶名稱、內部代號），make hygiene-check 會讀；絕不能 commit
+.hygiene-private-terms
 
-# Node（md-to-pdf 等 skill 的工具）
-node_modules/
+# 本機暫存：交接文件（handoff skill）、實驗輸出、驗收結果
+tmp/
 
 # 作業系統與編輯器
 .DS_Store

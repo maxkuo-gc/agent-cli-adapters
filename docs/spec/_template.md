@@ -67,13 +67,19 @@
 *  **傳輸方式**：`<HTTP POST / SSE / 佇列 / 事件>`
 *  **資料結構**：
 
-```python
-from typing import Literal, TypedDict
+```go
+type OrderStatus string
 
+const (
+	OrderPending   OrderStatus = "pending"
+	OrderPaid      OrderStatus = "paid"
+	OrderCancelled OrderStatus = "cancelled"
+)
 
-class OrderCreated(TypedDict):
-    order_id: str
-    status: Literal["pending", "paid", "cancelled"]
+type OrderCreated struct {
+	OrderID string      `json:"order_id"`
+	Status  OrderStatus `json:"status"`
+}
 ```
 
 ### <資料表名稱>
