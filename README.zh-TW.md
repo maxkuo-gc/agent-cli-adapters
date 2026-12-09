@@ -11,7 +11,7 @@ agent-cli-adapters codex    # Codex CLI
 
 [Floci](https://github.com/floci-io/floci)（本機的 AWS 模擬器）的 Bedrock Runtime `cli` 後端，每個請求執行這支程式一次：從 stdin 交出請求，從 stdout 讀回 ConverseStream 事件。用 boto3 這類 SDK 呼叫 Bedrock 的程式，把 endpoint 指到 Floci，就能用你已經登入的 Claude 或 ChatGPT 訂閱回答。協定以 Floci 的 Bedrock Runtime 文件〈CLI Backend〉為準（還在 [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593) 審查中）。
 
-**狀態：還沒發版。** 第一版回答純文字對話（系統提示、多輪歷史、串流）。帶工具、圖片、文件、結構化輸出或延伸思考的請求會回 `ValidationException`。
+**狀態：已發布 [v0.1.0](https://github.com/maxkuo-gc/agent-cli-adapters/releases/tag/v0.1.0)。** Floci 的 `cli` 後端還在審查，目前要用那支分支自己編 Floci。這一版回答純文字對話（系統提示、多輪歷史、串流）。帶工具、圖片、文件、結構化輸出或延伸思考的請求會回 `ValidationException`。
 
 ## 安裝
 
@@ -91,6 +91,7 @@ make check     # 提交前跑，CI 跑同一組
 .
 ├── CLAUDE.md                 # 由 .rulesync/rules/overview.md 產生，不要直接改
 ├── CONTEXT.md                # 網域詞彙
+├── LICENSE                   # MIT
 ├── Makefile                  # 所有指令的入口，make help 看清單
 ├── go.mod                    # Go 版本、依賴與工具（staticcheck）
 ├── .rulesync/                # AI 規則與 skill 唯一的來源
@@ -120,3 +121,7 @@ make check     # 提交前跑，CI 跑同一組
 分支是兩層：功能分支 squash 進 `dev`，`dev` 用 merge commit 進 `main`，再手動打 tag。完整規則見 `CLAUDE.md` 與 [`docs/runbook/runbook-release.md`](./docs/runbook/runbook-release.md)。
 
 程式碼裡的文字（註解、錯誤訊息、log）一律英文，README 有中英兩份，PRD、spec、ADR 用中文；規則見 `.rulesync/rules/open-source.md`。
+
+## 授權
+
+MIT，見 [`LICENSE`](./LICENSE)。

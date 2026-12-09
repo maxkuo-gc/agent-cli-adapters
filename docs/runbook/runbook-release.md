@@ -109,7 +109,54 @@ done
 
 ---
 
-## 6. 注意事項
+## 6. GitHub Actions 跑不起來時手動發版
+
+Actions 因為帳號付款或額度問題整個停擺時（job 的 annotation 寫 `The job was not started because recent account payments have failed`），在本機照 workflow 的同樣步驟發。需要 [GoReleaser](https://goreleaser.com/) v2.20.3（版本跟 `release.yml` 一致）、`gh`、`go`。v0.1.0 就是這樣發的。
+
+1. release PR 照第 2、3 節用 merge commit 合進 `main`，記下 `main` 的 HEAD：
+
+   ```bash
+   git fetch origin
+   SHA=$(git rev-parse origin/main)
+   VERSION=vX.Y.Z
+   ```
+
+2. 確認版號格式，而且本機與遠端都還沒有這個 tag：
+
+   ```bash
+   git ls-remote --tags origin "refs/tags/${VERSION}"
+   git rev-parse -q --verify "refs/tags/${VERSION}"
+   ```
+
+   兩個都沒有輸出才繼續。
+
+3. 在乾淨的 worktree 建置，tag 只建在本機，不推上去：
+
+   ```bash
+   git worktree add --detach /tmp/release-wt "${SHA}"
+   cd /tmp/release-wt
+   git tag "${VERSION}" "${SHA}"
+   goreleaser release --clean --skip=publish
+   tar -xzf dist/agent-cli-adapters_*_darwin_arm64.tar.gz agent-cli-adapters && ./agent-cli-adapters --version
+   ```
+
+   最後一行要印出不含 `v` 的版號。
+
+4. 建草稿 Release、掛上產物、公開：
+
+   ```bash
+   gh release create "${VERSION}" --draft --target "${SHA}" --title "${VERSION}" --generate-notes \
+     dist/*.tar.gz dist/checksums.txt
+   gh release edit "${VERSION}" --draft=false
+   ```
+
+   帶 `-` 的版號加 `--prerelease`。公開時 GitHub 才在 `${SHA}` 建 tag，跟本機的 tag 指向同一個 commit。
+
+5. 驗證：`gh release download` 下載一個壓縮檔與 `checksums.txt`，`shasum -a 256 -c` 核對，解開後執行 `--version`。最後移除 worktree：`git worktree remove --force /tmp/release-wt`。
+
+---
+
+## 7. 注意事項
 
 | 項目 | 說明 |
 |---|---|

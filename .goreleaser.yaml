@@ -24,6 +24,7 @@ archives:
     files:
       - README.md
       - README.zh-TW.md
+      - LICENSE
 
 checksum:
   name_template: checksums.txt

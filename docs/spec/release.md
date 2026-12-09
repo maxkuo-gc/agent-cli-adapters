@@ -25,7 +25,7 @@
 | 項目 | 值 |
 |---|---|
 | 平台 | 四個目標平台，`CGO_ENABLED=0` |
-| 壓縮檔 | 每個平台一個 `agent-cli-adapters_<版本號去掉 v>_<os>_<arch>.tar.gz`，裡面是執行檔、`README.md`、`README.zh-TW.md`。授權方式還沒決定，repo 目前沒有 `LICENSE`；決定之後要加進壓縮檔（待確認） |
+| 壓縮檔 | 每個平台一個 `agent-cli-adapters_<版本號去掉 v>_<os>_<arch>.tar.gz`，裡面是執行檔、`README.md`、`README.zh-TW.md` 與授權條款 `LICENSE`（MIT）。v0.1.0 的壓縮檔還沒有 `LICENSE`，下一版起才有 |
 | 校驗 | `checksums.txt`（SHA-256） |
 | 發布到哪 | 這個 repo 的 GitHub Release |
 
@@ -33,7 +33,7 @@
 
 macOS 用瀏覽器下載的檔案會被標上隔離屬性，第一次執行會被擋；用 `curl` 或 `gh release download` 下載不會。README 的安裝步驟用 `curl`，並寫出被擋時怎麼解除。
 
-### 發版的流程 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 發版的流程
 
 `.github/workflows/release.yml` 是手動執行的 workflow，全部在同一個 job 裡，依序：
 
@@ -51,7 +51,7 @@ macOS 用瀏覽器下載的檔案會被標上隔離屬性，第一次執行會�
 
 先建置、最後才建 tag，是為了讓建置失敗時 GitHub 上不留下沒有執行檔的版本；這個 workflow 拒絕覆蓋已經存在的 tag，留下的話就得先刪 tag 才能重發。
 
-GoReleaser 的設定在本機用 v2.20.3 的 `--snapshot` 建置確認過；workflow 本身還沒在 GitHub Actions 上執行過（這個 repo 的 Actions 因為帳號付款問題無法啟動），所以這一節的標籤保留到第一次真的發版。
+這個 workflow 還沒在 GitHub Actions 上執行過：v0.1.0 發版時，這個 repo 的 Actions 因為帳號付款問題無法啟動，改在本機照同樣的步驟手動發（[`../runbook/runbook-release.md`](../runbook/runbook-release.md)〈GitHub Actions 跑不起來時手動發版〉），產物與上表一致。
 
 ### CLI 升版之後
 
