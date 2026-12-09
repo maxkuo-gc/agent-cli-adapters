@@ -1,22 +1,25 @@
 # 協定處理
 
-這份負責每個轉接器都一樣的部分：指令與參數、怎麼讀與檢查轉接請求、對話稿怎麼組、型號 ID 怎麼換算、事件怎麼印、錯誤種類怎麼選、子程序的環境變數、怎麼結束，以及 log。
+這份負責每個轉接器都一樣的部分：指令與參數、怎麼讀與檢查轉接請求、對話稿怎麼組、型號 ID 怎麼換算、事件怎麼印、錯誤種類怎麼選、子程序的環境變數與工作目錄、怎麼結束，以及 log。
 
-各支 CLI 怎麼啟動、輸出怎麼讀、失敗怎麼分類，分別在 [`claude.md`](./claude.md) 與 [`codex.md`](./codex.md)；建置與發版在 [`release.md`](./release.md)。協定本身由 Floci 定義，以 Floci 的 `docs/services/bedrock-runtime.md`〈CLI Backend〉為準，這份只寫轉接器這一側怎麼做。
+各支 CLI 怎麼啟動、輸出怎麼讀、失敗怎麼分類，分別在 [`claude.md`](./claude.md) 與 [`codex.md`](./codex.md)；建置與發版在 [`release.md`](./release.md)。協定本身由 Floci 定義，以 Floci 文件的〈CLI Backend〉為準（合併前在 [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593)，合併後是 [`docs/services/bedrock-runtime.md`](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md)），這份只寫轉接器這一側怎麼做。
 
 ## 1. 核心名詞定義
 
 | 名詞 | 英文對照 | 系統定義與範疇 |
 |---|---|---|
 | 轉接器 | `adapter` | `agent-cli-adapters` 的一個子指令，負責一支 CLI：`claude`、`codex` |
+| CLI 名稱 | `cli_display_name` | 錯誤訊息裡稱呼 CLI 的固定寫法：`Claude Code`、`Codex CLI` |
 | 轉接請求 | `adapter_call` | Floci 寫進 stdin 的那一個 JSON 物件，見〈轉接請求的格式〉 |
 | Converse body | `converse_body` | 轉接請求的 `request` 欄位，呼叫端送給 Floci 的 Converse 請求本文，原封不動 |
-| 事件 | `event` | 轉接器印到 stdout 的一行 JSON，key 是 ConverseStream 的事件名稱 |
+| 事件 | `event` | 轉接器印到 stdout 的一行 JSON，只有一個 key：ConverseStream 的事件名稱，或 `error` |
 | 錯誤事件 | `error_event` | key 是 `error` 的那一行，帶錯誤種類與訊息 |
 | 錯誤種類 | `error_kind` | `validation`、`accessDenied`、`throttling`、`timeout`、`unavailable`、`modelError`、`internal`，七種，Floci 依它對到 Bedrock 的錯誤 |
+| 系統提示 | `system_prompt` | Converse body 的 `system` 組成的文字，交給 CLI 的系統指示 |
 | 對話稿 | `transcript` | 把 Converse body 的多則訊息攤平成的一段文字，交給 CLI 當成這一輪的輸入 |
 | 型號 ID | `model_id` | 轉接請求的 `modelId`，Floci 從呼叫端的 URL 原樣轉來 |
 | CLI 型號 | `cli_model` | 轉接器換算後交給 CLI 的型號名稱 |
+| 執行資料夾 | `run_dir` | 轉接器每次執行自己建的暫存資料夾，CLI 在這裡啟動，結束時刪掉 |
 | CLI 程序群組 | `cli_process_group` | 轉接器啟動 CLI 時開的新程序群組，CLI 與它開的子程序都在裡面 |
 
 ## 2. 系統行為與約束
@@ -27,6 +30,7 @@
 agent-cli-adapters claude [--model <CLI 型號>] [--claude-path <路徑>] [--claude-config-dir <資料夾>] [--debug]
 agent-cli-adapters codex  [--model <CLI 型號>] [--codex-path <路徑>] [--codex-home <資料夾>] [--debug]
 agent-cli-adapters --version
+agent-cli-adapters --help
 ```
 
 | 參數 | 子指令 | 預設 | 作用 |
@@ -36,14 +40,17 @@ agent-cli-adapters --version
 | `--claude-config-dir` | `claude` | 不設，用 Claude Code 自己的預設 | 設成子程序的 `CLAUDE_CONFIG_DIR` |
 | `--codex-path` | `codex` | 在 `PATH` 找 `codex` | `codex` 執行檔的路徑 |
 | `--codex-home` | `codex` | `$HOME/.codex` | 設成子程序的 `CODEX_HOME`，也是讀 `config.toml` 的位置 |
-| `--debug` | 兩個 | 關 | log 降到 debug，並把 CLI 的 stderr 轉到轉接器的 stderr |
+| `--debug` | 兩個 | 關 | log 降到 debug，並把 CLI 的 stderr 同時轉到轉接器的 stderr |
 
-Floci 不轉傳額外的環境變數，所以轉接器的設定一律從參數來，寫在 Floci 的 `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS`。
+Floci 不轉傳額外的環境變數，所以轉接器的設定一律從參數來，寫在 Floci 的 `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS`。Floci 直接執行指令、不經過 shell，所以參數裡的 `~` 不會被展開。
 
-*  **參數錯誤**：沒有子指令、子指令不認得、參數不認得或缺值時，stdout 印一個 `internal` 錯誤事件，stderr 印用法，結束碼 2，不讀 stdin、不啟動 CLI。
-*  **`--version`**：stdout 印版本號（見 [`release.md`](./release.md)〈版本號從哪來〉），結束碼 0。
+*  **`--model` 由執行轉接器的人決定，不套用型號 ID 的換算規則**：可以是 `sonnet` 這類 CLI 自己的別名。值不能是空字串、不能有空白或控制字元、不能以 `-` 開頭，不符合就是參數錯誤。
+*  **兩個資料夾參數要是絕對路徑**：`--claude-config-dir`、`--codex-home` 給相對路徑或以 `~` 開頭時是參數錯誤。轉接器在執行資料夾啟動 CLI，相對路徑會指到錯的地方。
+*  **參數錯誤**：沒有子指令、子指令不認得、參數不認得、缺值或值不合上面的規則時，stdout 印一個 `internal` 錯誤事件，訊息是 `Invalid arguments: <哪裡不對>. Run agent-cli-adapters --help for usage.`；stderr 印用法；結束碼 2。不讀 stdin、不啟動 CLI。
+*  **`--version`**：stdout 印一行 `agent-cli-adapters <版本號>`（見 [`release.md`](./release.md)〈版本號從哪來〉），結束碼 0。
+*  **`--help`、`-h`**：放在子指令前印整體用法，放在子指令後印那個子指令的參數，都印到 stderr，結束碼 0。
 
-### 一個請求從頭到尾 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 一個轉接請求從頭到尾 `[待實作: 2026-12-09-claude-codex-adapters]`
 
 ```mermaid
 sequenceDiagram
@@ -55,7 +62,7 @@ sequenceDiagram
     alt 檢查不過
         A-->>F: 錯誤事件，結束碼 1
     else 檢查通過
-        A->>C: 在新的程序群組啟動 CLI
+        A->>C: 在執行資料夾、新的程序群組啟動 CLI
         C-->>A: 逐段輸出
         A-->>F: contentBlockDelta（每段一行）
         C-->>A: 結束與用量
@@ -63,37 +70,47 @@ sequenceDiagram
     end
 ```
 
-整個請求只用一支 CLI 程序（Codex 是一支 `codex app-server`），請求結束時它一定已經結束，轉接器不在背景留下任何程序。
+一個轉接請求只用一支 CLI 程序（Codex 是一支 `codex app-server`）。轉接器結束時 CLI 程序群組一定已經結束，不在背景留下任何程序。
+
+並行由 Floci 管：Floci 的 `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_MAX_CONCURRENCY` 限制同時執行幾支轉接器。每支轉接器是獨立的程序，彼此不協調。
 
 ### 轉接請求怎麼讀、怎麼檢查 `[待實作: 2026-12-09-claude-codex-adapters]`
 
-轉接器讀到 stdin 結束為止，整段解析成一個 JSON 物件，依序檢查。任一項不過就印 `validation` 錯誤事件、結束碼 1，**不得（MUST NOT）** 啟動 CLI：檢查不過還啟動的話，會用掉訂閱額度回答一個註定失敗的請求。
+轉接器讀到 stdin 結束為止，整段解析成一個 JSON 物件，依序檢查，遇到第一個不過的就停。不過時印 `validation` 錯誤事件、結束碼 1，**不得（MUST NOT）** 啟動 CLI：檢查不過還啟動的話，會用掉訂閱額度回答一個註定失敗的請求。
 
 | 順序 | 檢查 | 錯誤訊息 |
 |---|---|---|
-| 1 | stdin 是合法 JSON 物件 | `The request on standard input is not valid JSON.` |
-| 2 | `protocolVersion` 是 1 | `Unsupported protocolVersion <值>; this adapter supports 1.` |
-| 3 | `operation` 是 `Converse` 或 `ConverseStream` | `Unsupported operation <值>; expected Converse or ConverseStream.` |
-| 4 | `modelId` 是非空字串，`request` 是物件 | `The request is missing modelId or request.` |
-| 5 | Converse body 沒有不支援的欄位（見下表） | `<欄位> is not supported by agent-cli-adapters yet.` |
-| 6 | `messages` 不是空的，每則的 `role` 是 `user` 或 `assistant`，最後一則是 `user` | `The last message must come from the user.` 或 `Message <n> has an unsupported role.` |
-| 7 | 型號 ID 換算得出 CLI 型號（〈型號 ID 怎麼換算〉） | 見那一節 |
+| 1 | stdin 是一個合法的 JSON 物件 | `The request on standard input is not a JSON object.` |
+| 2 | `protocolVersion` 是整數 1（字串 `"1"`、`1.0`、沒有這個欄位都不算） | `Unsupported protocolVersion <原始的 JSON 值，沒有時寫 missing>; this adapter supports 1.` |
+| 3 | `operation` 是字串 `Converse` 或 `ConverseStream` | `Unsupported operation <原始的 JSON 值，沒有時寫 missing>; expected Converse or ConverseStream.` |
+| 4 | `modelId` 是非空字串，`request` 是 JSON 物件 | `The request is missing modelId or request.` |
+| 5 | Converse body 沒有不支援的欄位（見下表） | `<欄位路徑> is not supported by agent-cli-adapters yet.` |
+| 6 | `messages` 是非空的陣列 | `The request has no messages.` |
+| 7 | 每則訊息的 `role` 是 `user` 或 `assistant`，從第一則開始檢查 | `messages[<i>].role must be user or assistant.` |
+| 8 | 最後一則的 `role` 是 `user` | `The last message must come from the user.` |
+| 9 | 最後一則至少有一個非空的 `text` 區塊 | `The last message has no text.` |
+| 10 | 型號 ID 換算得出 CLI 型號（〈型號 ID 怎麼換算〉） | 見那一節 |
+
+欄位路徑用 Converse body 裡的 JSON 路徑，陣列索引從 0 開始，例如 `toolConfig`、`messages[1].content[0].image`、`system[0].guardContent`。`<i>` 也從 0 開始。
 
 這一版不支援、遇到就回錯誤的內容：
 
 | 位置 | 不支援的 |
 |---|---|
-| Converse body 的欄位 | `toolConfig`、`outputConfig`、`guardrailConfig`、`promptVariables`，以及非空的 `additionalModelRequestFields` |
-| 訊息的內容區塊 | `text` 與 `cachePoint` 以外的全部，包括 `image`、`document`、`video`、`toolUse`、`toolResult`、`reasoningContent`、`guardContent`、`citationsContent` |
-| `system` 的區塊 | `text` 與 `cachePoint` 以外的全部 |
+| Converse body 的欄位 | `toolConfig`、`outputConfig`、`guardrailConfig`、`promptVariables`；`additionalModelRequestFields` 不是 `null` 也不是 `{}` 時；下表以外、不認得的欄位 |
+| 訊息的內容區塊 | 區塊裡 `text` 與 `cachePoint` 以外的 key，包括 `image`、`document`、`video`、`toolUse`、`toolResult`、`reasoningContent`、`guardContent`、`citationsContent` |
+| `system` 的區塊 | 區塊裡 `text` 與 `cachePoint` 以外的 key |
 
-`guardrailConfig` 擋下而不忽略，是因為呼叫端會以為內容有經過 guardrail 過濾。其他欄位照收但不做任何事：`cachePoint`（CLI 自己管快取）、`requestMetadata`、`performanceConfig`。`inferenceConfig` 照收但不生效：`maxTokens`、`stopSequences`、`temperature`、`topP` 都沒有交給 CLI 的地方，回答不會被截斷。
+照收但不做任何事的欄位：`messages`、`system` 以外，只有 `inferenceConfig`、`requestMetadata`、`performanceConfig`、`serviceTier`、`additionalModelResponseFieldPaths`。區塊裡的 `cachePoint` 也照收（CLI 自己管快取）。`inferenceConfig` 的 `maxTokens`、`stopSequences`、`temperature`、`topP` 都沒有交給 CLI 的地方，回答不會被截斷。
+
+*  **`guardrailConfig` 擋下而不忽略**：忽略的話，呼叫端會以為內容有經過 guardrail 過濾。
+*  **不認得的欄位也擋下**：Bedrock 之後新增的欄位可能改變回答的意思，照收不理會讓呼叫端以為它生效了。
 
 ### 對話稿怎麼組 `[待實作: 2026-12-09-claude-codex-adapters]`
 
-`system` 的各個 `text` 區塊用空行接起來，成為系統提示，交給 CLI 的系統指示（各 CLI 交法見 [`claude.md`](./claude.md)、[`codex.md`](./codex.md)），不放進對話稿。
+`system` 的各個 `text` 區塊用一個空行（`"\n\n"`）接起來，成為系統提示。只有一個區塊時，系統提示就是那個區塊的文字，一字不改。系統提示交給 CLI 的系統指示（各 CLI 交法見 [`claude.md`](./claude.md)、[`codex.md`](./codex.md)），不放進對話稿。沒有 `system` 時系統提示是空字串。
 
-一則訊息的多個 `text` 區塊用換行接起來。只有一則訊息時，對話稿就是那則訊息的文字，不加任何標記。兩則以上時照下面的格式，最後一則一定是 `User`：
+一則訊息的多個 `text` 區塊用換行（`"\n"`）接起來。只有一則訊息時，對話稿就是那則訊息的文字，不加任何標記。兩則以上時照下面的格式，最後一則一定是 `User`：
 
 ```text
 Continue this conversation. Reply as the assistant to the last user message only.
@@ -109,7 +126,11 @@ User: <最後一則的文字>
 
 ### 型號 ID 怎麼換算 `[待實作: 2026-12-09-claude-codex-adapters]`
 
-有 `--model` 時直接用它，不看型號 ID。沒有的話照下表換算；換算前先去掉接在廠商前綴前面的跨區前綴（小寫英數字與 `-`，以 `.` 結尾，例如 `us.`、`eu.`、`global.`）。
+有 `--model` 時直接用它，不看型號 ID。沒有的話依序：
+
+1. 型號 ID 是 ARN（以 `arn:` 開頭）時，只取最後一個 `/` 之後的部分。例如 `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0` 取成 `us.anthropic.claude-sonnet-4-5-20250929-v1:0`。
+2. 去掉接在廠商前綴前面的跨區前綴：一段小寫英數字與 `-`，以 `.` 結尾，而且後面緊接著廠商前綴，例如 `us.`、`eu.`、`apac.`、`global.`。
+3. 照下表換算。
 
 | 子指令 | 型號 ID 的寫法 | CLI 型號 | 例子 |
 |---|---|---|---|
@@ -117,43 +138,60 @@ User: <最後一則的文字>
 | `claude` | `claude-` 開頭 | 原樣 | `claude-sonnet-5-5` → `claude-sonnet-5-5` |
 | `codex` | `openai.` 開頭 | 去掉 `openai.` | `openai.gpt-6-sol` → `gpt-6-sol` |
 
-換算後的 CLI 型號要符合 `^[a-z0-9][a-z0-9.-]*$`，而且對 `claude` 子指令要以 `claude-` 開頭。對不上時印 `validation` 錯誤：`Model ID <型號 ID> is not a <Claude|Codex> model; use --model to choose one.`
+換算後的 CLI 型號要符合 `^[a-z0-9][a-z0-9.-]*$`，而且對 `claude` 子指令要以 `claude-` 開頭。對不上，或型號 ID 不是表裡的寫法時，印 `validation` 錯誤：`Model ID <型號 ID> is not a <Claude|Codex> model. Use a <Claude|Codex> model ID, or start the adapter with --model.`
 
-CLI 型號會成為 CLI 的參數或 JSON-RPC 的參數，所以字元限制不能放寬：允許空白或換行的話，一個請求就能改變 CLI 的參數。
+*  **字元限制不能放寬**：CLI 型號會成為 CLI 的參數或 JSON-RPC 的參數，允許空白或換行的話，一個轉接請求就能改變 CLI 的參數。
+*  **`openai.` 是這個 repo 的約定**：Bedrock 上沒有對應 Codex 型號的官方 ID。Bedrock 上真的有的 `openai.gpt-oss-120b-1:0` 這類 ID 因為含 `:`，換算後不符合字元限制，回 `validation`。
+*  **應用程式推論設定檔的 ARN**（`application-inference-profile/<亂數 ID>`）取出來的部分不是型號名稱，回 `validation`。
 
 ### 事件怎麼印 `[待實作: 2026-12-09-claude-codex-adapters]`
 
-stdout 只印事件，一行一個 JSON 物件，**每印一行就 flush**：沒有 flush 的話，ConverseStream 的呼叫端要等到緩衝區滿或程序結束才收到文字，看起來跟沒有串流一樣，而且不會有任何錯誤。
+stdout 只印事件，一行一個 JSON 物件，**每印一行就整行寫出、不經過緩衝**：有緩衝的話，ConverseStream 的呼叫端要等到緩衝區滿或程序結束才收到文字，看起來跟沒有串流一樣，而且不會有任何錯誤。
 
 | 時機 | 印的事件 |
 |---|---|
 | CLI 給出一段回答文字 | `{"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"text": "<這一段>"}}}` |
 | CLI 正常結束 | `{"messageStop": {"stopReason": "end_turn"}}` |
 | CLI 回報了用量，在 `messageStop` 之後 | `{"metadata": {"usage": {"inputTokens": <n>, "outputTokens": <n>, "totalTokens": <n>}}}` |
-| 失敗 | 一行錯誤事件，見〈錯誤種類怎麼選〉 |
+| 失敗 | `{"error": {"kind": "<錯誤種類>", "message": "<訊息>"}}`，見〈錯誤種類怎麼選〉 |
 
-兩種 operation 印一樣的事件，`Converse` 由 Floci 組成完整回應。純文字的區塊不印 `contentBlockStart`，`messageStart` 與 `contentBlockStop` 由 Floci 補上。CLI 沒有回報用量時不印 `metadata`，Floci 會補 0。
+兩種 operation 印一樣的事件，`Converse` 由 Floci 組成完整回應。純文字的區塊不印 `contentBlockStart`，`messageStart` 與 `contentBlockStop` 由 Floci 補上。CLI 沒有回報用量時不印 `metadata`，Floci 會補 0。`totalTokens` 一律是 `inputTokens` 加 `outputTokens`。
 
-stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log 與除錯訊息：Floci 讀到不認得的一行會讓整個請求失敗。
+stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log 與除錯訊息：Floci 讀到不認得的一行會讓整個轉接請求失敗。
 
 ### 錯誤種類怎麼選 `[待實作: 2026-12-09-claude-codex-adapters]`
 
 失敗時印一行錯誤事件，然後結束 CLI 程序群組、以結束碼 1 退出。Floci 一讀到錯誤事件就依種類回錯誤，之後的結束碼不影響結果；結束碼非 0 是給不經過 Floci、直接執行轉接器的人看的。
 
+訊息裡的 `<CLI 名稱>` 是 `Claude Code` 或 `Codex CLI`，`<指令>` 是 `claude` 或 `codex`。
+
 | 情況 | 錯誤種類 | 訊息 |
 |---|---|---|
-| 轉接請求檢查不過 | `validation` | 見〈轉接請求怎麼讀、怎麼檢查〉 |
-| 型號 ID 換算不出來，或 CLI 回報型號不存在、沒有權限用 | `validation` | `Claude Code cannot use model <CLI 型號> (from model ID <型號 ID>).`，Codex 同樣格式 |
+| 轉接請求檢查不過、型號 ID 換算不出來 | `validation` | 見〈轉接請求怎麼讀、怎麼檢查〉〈型號 ID 怎麼換算〉 |
+| CLI 回報型號不存在或沒有權限用 | `validation` | `<CLI 名稱> cannot use model <CLI 型號> (from model ID <型號 ID>).`；用 `--model` 時括號裡寫 `(set with --model)` |
 | CLI 回報輸入太長 | `validation` | `Input is too long for requested model.`（Strands 這類 SDK 靠這句判斷要不要縮短歷史） |
-| CLI 沒有登入或登入失效 | `accessDenied` | `<CLI> is not signed in on this machine; sign in with <claude|codex login> and try again.` |
-| CLI 回報額度用完 | `throttling` | `The <CLI> usage limit is reached.`，CLI 有給重置時間就接 ` It resets at <RFC 3339 UTC>.` |
-| 找不到或不能執行 CLI 執行檔 | `unavailable` | `<claude|codex> was not found on PATH; install it or pass --<claude|codex>-path.` |
-| 參數錯誤、Codex 的 `config.toml` 讀不到或解析失敗 | `internal` | 寫明是哪個參數或哪個檔案、怎麼修 |
-| 其他失敗：CLI 非 0 結束、輸出無法解析、沒給最後結果就結束 | `modelError` | `<CLI> failed (exit code <n>).` 或 `<CLI> ended without a final result.` |
+| CLI 沒有登入或登入失效 | `accessDenied` | `<CLI 名稱> is not signed in on this machine. Run "<登入指令>" and try again.` |
+| CLI 回報額度用完 | `throttling` | `The <CLI 名稱> usage limit is reached.`，CLI 有給重置時間就接 ` It resets at <RFC 3339 UTC>.` |
+| 在 `PATH` 找不到 CLI | `unavailable` | `<指令> was not found on PATH. Install <CLI 名稱> or pass --<指令>-path.` |
+| 用參數指定的 CLI 路徑不存在或不能執行 | `unavailable` | `<路徑> cannot be run. Check --<指令>-path.` |
+| 參數錯誤 | `internal` | 見〈指令與參數〉 |
+| Codex 的 `config.toml` 讀不到、解析失敗或有不支援的名稱 | `internal` | 見 [`codex.md`](./codex.md)〈關掉使用者的 MCP 伺服器〉 |
+| 轉接器自己出錯（建不了執行資料夾、寫不了系統提示檔） | `internal` | `agent-cli-adapters could not <做什麼>: <作業系統的錯誤>.` |
+| 其他失敗 | `modelError` | 見下表 |
+
+登入指令：`claude auth login`、`codex login`。有給 `--claude-config-dir` 或 `--codex-home` 時，前面加上那個環境變數，例如 `CODEX_HOME=<資料夾> codex login`。
+
+`modelError` 的訊息只寫 CLI 名稱、失敗分類與結束碼：
+
+| 失敗分類 | 訊息 |
+|---|---|
+| CLI 回報了錯誤，但不在上面任何一類 | `<CLI 名稱> failed: it reported <錯誤代碼>.`，錯誤代碼見各 CLI 的 spec，沒有代碼時寫 `an error` |
+| CLI 沒給最後結果就結束 | `<CLI 名稱> failed: it ended without a final result (exit code <n>).` |
+| CLI 拒絕了轉接器送的 JSON-RPC 請求（只有 Codex） | `<CLI 名稱> failed: it rejected the <方法名稱> request.` |
 
 已經印過 `contentBlockDelta` 之後才失敗，照樣印錯誤事件，Floci 會把它轉成串流例外。這一版不用 `timeout`：逾時由 Floci 判斷，轉接器只會收到 SIGTERM。
 
-*  **不放 CLI 的原始輸出**：錯誤訊息只用上表的固定句子，**不得（MUST NOT）** 夾帶 CLI 的 stderr 或錯誤原文。Floci 會把錯誤訊息回給呼叫端，原文裡有 request id、內部網址，甚至提示詞的片段。
+*  **不放 CLI 的原始輸出**：錯誤訊息只用上面的固定句子，**不得（MUST NOT）** 夾帶 CLI 的 stderr 或錯誤原文。Floci 會把錯誤訊息回給呼叫端，原文裡有 request id、內部網址，甚至對話稿的片段。
 *  **只比對失敗的輸出**：分類只看 CLI 回報失敗時的訊息與代碼，不看成功的回答。回答裡出現「429」「usage limit」不代表額度用完。
 
 ### 子程序的環境變數 `[待實作: 2026-12-09-claude-codex-adapters]`
@@ -168,9 +206,13 @@ CLI 的環境變數從空的開始組，只放下表的變數，不從轉接器�
 
 > **`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 這類變數不能傳給 CLI：環境裡有它們時，CLI 會改用 API key 照用量計費，而不是用訂閱，而且回答照常成功，不會有任何提示。** 從 Floci 執行時這些變數本來就不在（Floci 也用放行清單），但直接執行轉接器時可能在。
 
-### 工作目錄 `[待實作: 2026-12-09-claude-codex-adapters]`
+### 執行資料夾 `[待實作: 2026-12-09-claude-codex-adapters]`
 
-轉接器在自己的工作目錄啟動 CLI。從 Floci 執行時，那是 Floci 為這個請求開的空暫存資料夾，請求結束後由 Floci 刪掉。轉接器需要寫檔時（例如 Claude Code 的系統提示檔）只寫在工作目錄裡，自己不刪工作目錄，也不寫別的地方。
+轉接器每次執行在 `TMPDIR`（沒有就用系統預設的暫存位置）底下建一個自己的資料夾，名稱以 `agent-cli-adapters-` 開頭，權限只有自己能讀寫。CLI 在這裡啟動，轉接器要寫的檔（例如 Claude Code 的系統提示檔）只寫在這裡。轉接器結束時刪掉它，失敗與收到 SIGTERM 時也一樣。
+
+不用轉接器自己的工作目錄：從 Floci 執行時那是 Floci 為這個轉接請求開的空資料夾，但直接執行時是使用者所在的資料夾，寫進去會蓋掉使用者的檔案，兩支同時執行的轉接器也會互相覆蓋。
+
+轉接器被 SIGKILL 時來不及刪，資料夾會留在暫存位置，由作業系統的暫存清理處理。
 
 ### 收到 SIGTERM 或 stdout 寫不出去時 `[待實作: 2026-12-09-claude-codex-adapters]`
 
@@ -179,49 +221,57 @@ CLI 一律在新的程序群組啟動。轉接器要結束 CLI 時，對整個�
 | 情況 | 轉接器的動作 | 結束碼 |
 |---|---|---|
 | 收到 SIGTERM（Floci 逾時或呼叫端斷線） | 結束 CLI 程序群組，不再印任何事件 | 143 |
+| 收到 SIGINT（直接執行時按 Ctrl-C） | 同上 | 130 |
 | 寫 stdout 失敗（Floci 已經關掉讀取端） | 結束 CLI 程序群組 | 1 |
 | CLI 正常結束、印完事件 | 確認 CLI 程序群組已經結束（Codex 要自己結束 `codex app-server`） | 0 |
+| CLI 自己結束了，但程序群組裡還有它開的子程序 | 對剩下的程序群組做同樣的 SIGTERM、SIGKILL | 不變 |
 
-Floci 送 SIGTERM 之後 2 秒會送 SIGKILL 給它看過的程序，1.5 秒留了餘裕。只結束 CLI 本身、不結束程序群組的話，CLI 開的子程序（例如 Node 的工作程序）會留在背景繼續用掉額度。
+Floci 送 SIGTERM 之後 2 秒會送 SIGKILL 給轉接器與它看過的子孫程序，1.5 秒留了餘裕。只結束 CLI 本身、不結束程序群組的話，CLI 開的子程序（例如 Node 的工作程序）會留在背景繼續用掉額度。轉接器自己被 SIGKILL 時，CLI 雖然在另一個程序群組，仍是轉接器的子孫程序，由 Floci 結束。
 
 ### log 寫什麼 `[待實作: 2026-12-09-claude-codex-adapters]`
 
-log 用 `log/slog` 的 JSON 格式，只寫 stderr，預設只記 warn 以上，`--debug` 時記 debug。Floci 會把 stderr 的最後 8 KiB 放進錯誤回應，所以 log 量要少，不能把真正的錯誤擠出那 8 KiB。
+log 用 `log/slog` 的 JSON 格式，只寫 stderr，預設只記 warn 以上，`--debug` 時記 debug。
+
+Floci 在轉接器沒有印錯誤事件就失敗時（非 0 結束、輸出不合協定、stdout 提早關閉），把 stderr 的最後 8 KiB 放進錯誤回應的 `stderr` 欄位；印了錯誤事件時只用事件的訊息。所以 log 量要少，不能把真正的錯誤擠出那 8 KiB。
 
 | event | level | 欄位 |
 |---|---|---|
-| `cli_failed` | warn | `cli`、`exit_code`、`error_kind` |
+| `cli_failed` | warn | `cli`、`error_kind`、`exit_code`（CLI 已經結束時才有） |
 | `cli_output_unparsable` | warn | `cli`、`line_number` |
 | `cli_started` | debug | `cli`、`cli_model`、`operation`、`request_id` |
 | `cli_finished` | debug | `cli`、`duration_ms`、`input_tokens`、`output_tokens` |
 
-log **不得（MUST NOT）** 記提示詞、訊息內容、系統提示與憑證：stderr 的尾端會原樣回到呼叫端。`--debug` 轉出來的 CLI stderr 不受這條限制，是使用者自己開的除錯模式。
+log **不得（MUST NOT）** 記系統提示、對話稿、訊息內容與憑證：Floci 會把 stderr 的尾端原樣回給呼叫端。
+
+CLI 的 stderr 一律收進記憶體（只留最後 64 KiB），只拿來分類失敗（[`claude.md`](./claude.md)〈失敗怎麼分類〉），不寫進轉接器的 stderr。`--debug` 時另外原樣轉到轉接器的 stderr，這是使用者自己開的除錯模式，不受上一條限制。
 
 ## 3. 相依與資料合約
 
-### 轉接請求的格式
+### 轉接請求的格式 `[待實作: 2026-12-09-claude-codex-adapters]`
 
 *  **傳輸方式**：stdin，一個 JSON 物件，Floci 寫完就關閉
 *  **資料結構**：
 
 ```go
-type AdapterCall struct {
-	ProtocolVersion int             `json:"protocolVersion"` // always 1 for now
-	Operation       string          `json:"operation"`       // "Converse" or "ConverseStream"
+type Call struct {
+	ProtocolVersion json.RawMessage `json:"protocolVersion"` // must be the integer 1
+	Operation       json.RawMessage `json:"operation"`       // "Converse" or "ConverseStream"
 	RequestID       string          `json:"requestId"`
 	ModelID         string          `json:"modelId"`
 	Request         json.RawMessage `json:"request"` // the Converse body, unchanged
 }
 ```
 
-### 事件的格式
+`protocolVersion` 與 `operation` 先保留原始的 JSON，錯誤訊息才能照原樣寫出收到的值。
 
-*  **傳輸方式**：stdout，JSON Lines，一行一個物件，key 是事件名稱
-*  **資料結構**：
+### 事件的格式 `[待實作: 2026-12-09-claude-codex-adapters]`
+
+*  **傳輸方式**：stdout，JSON Lines，一行一個物件，唯一的 key 是事件名稱或 `error`
+*  **資料結構**（key 底下的值）：
 
 ```go
 type ContentBlockDelta struct {
-	ContentBlockIndex int       `json:"contentBlockIndex"`
+	ContentBlockIndex int       `json:"contentBlockIndex"` // always 0 in this version
 	Delta             TextDelta `json:"delta"`
 }
 
@@ -243,7 +293,7 @@ type Usage struct {
 	TotalTokens  int `json:"totalTokens"`
 }
 
-type ErrorEvent struct {
+type ErrorBody struct {
 	Kind    string `json:"kind"` // validation, accessDenied, throttling, timeout, unavailable, modelError, internal
 	Message string `json:"message"`
 }
@@ -251,4 +301,4 @@ type ErrorEvent struct {
 
 ### 協定的版本
 
-Floci 協定 v1，定義在 Floci 的 `docs/services/bedrock-runtime.md`〈CLI Backend〉；`cli` 後端合併前在 floci-io/floci#10593。Floci 換協定版本時，`protocolVersion` 檢查那一列要跟著改。
+Floci 協定 v1。Floci 換協定版本時，〈轉接請求怎麼讀、怎麼檢查〉的第 2 步要跟著改。

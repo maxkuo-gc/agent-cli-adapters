@@ -25,5 +25,7 @@ ADR 記的是**當時為什麼這樣選**。系統現在怎麼運作寫在 [`../
 ## 索引（新到舊）
 
 <!-- BEGIN_ADR_DASHBOARD -->
-目前還沒有 ADR。
+| ADR | 標題 | 狀態 | 結論 | 影響與備註 |
+|---|---|---|---|---|
+| [0001](./0001-drive-codex-through-app-server.md) | Codex 轉接器用 app-server，不用 codex exec | `accepted` | Codex 轉接器用 codex app-server（JSON-RPC），每個轉接請求開一支，不用 codex exec | 程式量約是 exec 做法的兩倍；app-server 沒有 --ignore-user-config，要讀 config.toml 逐一關掉使用者的 MCP 伺服器 |
 <!-- END_ADR_DASHBOARD -->
