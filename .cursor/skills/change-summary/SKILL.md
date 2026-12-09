@@ -6,6 +6,8 @@ description: 寫「一個變更一句話」的清單：dev → main 的 release 
 
 讀者是要決定「這次要不要部署、部署要多做什麼」的人，不是要理解 bug 怎麼發生的人。成因、症狀、重現次數、實測數字留在各 PR 自己的描述與 commit 裡，摘要只回答**改了什麼**。
 
+**寫進 GitHub 的摘要（release PR、GitHub Release 的說明、changelog）用英文**，見 `.rulesync/rules/open-source.md`。下面的規則用中文舉例，寫英文時照同樣的精神：動詞用祈使句（`Fix`、`Add`、`Change`、`Remove`），一句話、不加句號，固定段落的標題用 `## Changes`、`## Notes`、`## Test plan`。只在對話裡給使用者看的摘要才用中文。
+
 ## 句型
 
 一句話、動詞開頭、不加句號。動詞用「修正」「新增」「調整」「移除」「統一」「放寬」這類直述動詞：
