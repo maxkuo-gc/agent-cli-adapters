@@ -54,3 +54,5 @@ status: "草稿"
 
 ## 6. 開放問題
 - 無。驗收平台已經定案：macOS 的 Podman（arm64）與 Windows WSL2 的 Docker Desktop（amd64）。
+- 2026-12-10 在 WSL2 的 Docker Desktop（x86_64）以 `eclipse-temurin:25-jre-noble`（Floci JVM image 的底）實測，以下可行：Claude Code 官方安裝腳本可以指定版本（`2.1.337`），裝出單一執行檔；Codex 用 GitHub Release 的 `codex-x86_64-unknown-linux-musl.tar.gz`（0.170.0），SHA-256 可以釘在 Dockerfile；兩支 CLI 與轉接器放在 `/usr/local/bin`，uid 1001 都能執行；新建的 named volume 沿用 image 裡掛載點的擁有者（1001:0）；沒登入時兩個子指令都在約 1 秒內回 `accessDenied`，Codex 的 app-server 與唯讀 sandbox 在容器裡能開 thread；CLI 寫的檔案都落在 volume 裡、擁有者是 uid 1001；結束後沒有殘留的 CLI 程序。
+- 還沒實測：在容器裡完成登入（`claude auth login`、`codex login --device-auth`，要提出者本人操作）、登入後的實際回答、Mac 上的 Podman。
