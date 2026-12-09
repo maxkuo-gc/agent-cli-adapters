@@ -25,6 +25,8 @@ agent-cli-adapters --version
 
 macOS blocks a binary downloaded with a browser the first time it runs. Download it with `curl` instead, or run `xattr -d com.apple.quarantine agent-cli-adapters`.
 
+Checked against Claude Code 2.1.337 and codex-cli 0.170.0 ([acceptance steps](./docs/runbook/runbook-acceptance.md)).
+
 You also need the CLI itself, installed and signed in on the same machine: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude auth login`) or the [Codex CLI](https://github.com/openai/codex) (`codex login`).
 
 ## Use with Floci

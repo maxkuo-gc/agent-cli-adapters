@@ -10,5 +10,6 @@
 
 | 文件 | 什麼時候用 |
 |---|---|
+| [`runbook-acceptance.md`](./runbook-acceptance.md) | 發版前、CLI 升版後，用真的 CLI 與 Floci 驗收 |
 | [`runbook-release.md`](./runbook-release.md) | dev → main 發版、打 tag、退版 |
 | [`runbook-stacked-prs.md`](./runbook-stacked-prs.md) | 一個功能拆成幾支互相疊著的 PR |

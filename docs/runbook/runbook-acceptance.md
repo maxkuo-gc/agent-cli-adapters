@@ -1,0 +1,111 @@
+# 用真的 CLI 驗收
+
+適用對象：要發版，或剛升級 Claude Code、Codex CLI 的開發者。需要會用 `go`、`git`，本機已經登入兩支 CLI。
+
+這份文件涵蓋三件事：用 `make acceptance` 對真的 CLI 跑驗收測試、經過 Floci 用 boto3 跑一次完整流程，以及把驗收過的 CLI 版本記進 README。`go test` 用的是假的 CLI，CLI 升版後旗標、輸出格式與錯誤資訊的改變只有這裡抓得到（[`../spec/release.md`](../spec/release.md)〈CLI 升版之後〉）。
+
+**注意：這份會用掉訂閱額度**，全部跑完大約十幾個短請求。
+
+---
+
+## 1. 準備
+
+1. 確認兩支 CLI 都登入了，記下版本：
+
+   ```bash
+   claude --version
+   codex --version
+   claude auth status
+   ```
+
+2. 決定 Codex 要用哪個 `CODEX_HOME`。預設是 `~/.codex`；另外登入過一份專門測試用的，就把路徑設給 `AGENT_CLI_ADAPTERS_CODEX_HOME`。測試不會寫進這個資料夾。
+
+3. 要換型號時設 `AGENT_CLI_ADAPTERS_CLAUDE_MODEL`（預設 `anthropic.claude-sonnet-5-5`）或 `AGENT_CLI_ADAPTERS_CODEX_MODEL`（預設 `openai.gpt-6-sol`）。
+
+---
+
+## 2. 跑 `make acceptance`
+
+```bash
+make acceptance
+```
+
+測試在 `internal/adapter/*/*_acceptance_test.go`，名稱都以 `TestAcceptance` 開頭。全部 `PASS` 才算通過。
+
+| 測試 | 確認什麼 |
+|---|---|
+| `TestAcceptanceClaudeAnswers`、`TestAcceptanceCodexAnswers` | 系統提示有生效、有 `messageStop` 與 `metadata` |
+| `TestAcceptance*RemembersHistory` | 多輪的對話稿：第二輪答得出第一輪的數字 |
+| `TestAcceptanceClaudeUnknownModel` | 不存在的型號分類成 `validation` |
+| `TestAcceptance*SignedOut` | 空的設定資料夾分類成 `accessDenied`；Codex 在 5 秒內，沒有等完 401 的重試 |
+| `TestAcceptanceCodexAnswersInsteadOfUsingTools` | 要它執行指令時照樣回文字，沒有卡住 |
+| `TestAcceptanceCodexTurnsOffMCPServers` | 對照組：直接開 app-server 時 `config.toml` 的標記檔 MCP 伺服器會啟動；經過轉接器則不會，`config.toml` 沒有被改 |
+
+失敗時：
+
+| 現象 | 先查什麼 |
+|---|---|
+| 所有測試都是 `accessDenied` | CLI 沒登入，或 `AGENT_CLI_ADAPTERS_CODEX_HOME` 指錯資料夾 |
+| `exit code 1` 加上 `modelError` | 加 `-run <測試名> -v` 重跑，看 stderr；CLI 升版改了輸出格式時，對照 [`../spec/claude.md`](../spec/claude.md) 或 [`../spec/codex.md`](../spec/codex.md) 的〈輸出怎麼讀〉〈通知怎麼轉成事件〉 |
+| MCP 測試的對照組失敗 | Codex 不再在開 thread 時啟動 MCP 伺服器，這個測試已經驗不到東西，要換驗證方式 |
+| 不存在的型號變成 `modelError` | CLI 改了錯誤文字或代碼，照新的輸出改〈失敗怎麼分類〉與測試 |
+
+---
+
+## 3. 經過 Floci 跑一次
+
+這一步確認轉接器在 Floci 的 `cli` 後端底下能用：Floci 執行指令的方式、環境變數放行清單、boto3 收到的回應。`cli` 後端還沒合進 Floci 時，用 [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593) 的分支。
+
+1. 編轉接器：
+
+   ```bash
+   make build
+   ```
+
+2. 建置 Floci。需要 JDK 25（不想裝進系統，可以解壓縮到任何資料夾，用 `JAVA_HOME` 指過去）：
+
+   ```bash
+   git clone https://github.com/floci-io/floci.git && cd floci
+   ./mvnw -B -q package -DskipTests -Dcheckstyle.skip
+   ```
+
+   成功時有 `target/quarkus-app/quarkus-run.jar`。
+
+3. 用 `cli` 後端啟動 Floci，`CLI_COMMAND` 是 `bin/agent-cli-adapters` 的絕對路徑：
+
+   ```bash
+   FLOCI_SERVICES_BEDROCK_RUNTIME_BACKEND=cli \
+   FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_COMMAND=<repo>/bin/agent-cli-adapters \
+   FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS=claude \
+   java -jar target/quarkus-app/quarkus-run.jar
+   ```
+
+   等 log 出現 `Listening on: http://0.0.0.0:4566`。
+
+4. 另開一個終端機，在這個 repo 執行（需要 [uv](https://docs.astral.sh/uv/)，boto3 由腳本自己宣告）：
+
+   ```bash
+   scripts/acceptance/floci-converse.py --model-id us.anthropic.claude-sonnet-5-5-v1:0
+   ```
+
+   三行都是 `ok`、結束碼 0 才算通過。
+
+5. 停掉 Floci，把 `CLI_ARGS` 換成 `codex`（要用另一個 `CODEX_HOME` 時寫成 `codex,--codex-home,<資料夾>`）重新啟動，再跑一次。路徑有空白時只把值包進引號，例如 `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS="codex,--codex-home,$HOME/My Codex"`；整個 `"變數=值"` 包進引號的話，zsh 會把它當成指令名稱：
+
+   ```bash
+   scripts/acceptance/floci-converse.py --model-id openai.gpt-6-sol
+   ```
+
+| 現象 | 原因 |
+|---|---|
+| `ServiceUnavailableException`，訊息提到 `was not found on PATH` | Floci 的 `PATH` 找不到 CLI；在轉接器的參數加 `--claude-path` 或 `--codex-path` |
+| `AccessDeniedException` | Floci 執行時的 `HOME` 跟你登入 CLI 時不同，或指錯 `--codex-home` |
+| `ValidationException`，訊息是 `cannot use model` | 你的訂閱用不了這個型號（例如較舊的型號），換一個型號 ID |
+| `ModelErrorException`，`stderr` 欄位有內容 | 轉接器沒有印錯誤事件就失敗了；讀 `stderr` 欄位，再用 `--debug` 重跑 |
+| boto3 `ReadTimeoutError` | boto3 的讀取逾時比 Floci 的請求逾時短；腳本已經設成 330 秒，自己的程式也要調 |
+
+---
+
+## 4. 記錄驗收過的版本
+
+兩份 README 的〈Install〉／〈安裝〉段落各記一行驗收過的 CLI 版本，在同一個 PR 改。
