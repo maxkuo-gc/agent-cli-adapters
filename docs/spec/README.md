@@ -36,7 +36,7 @@ spec 同時寫已上線的行為與已定案、還沒做的行為。還沒做的
 |---|---|---|
 | [`claude.md`](./claude.md) | Claude Code 轉接器 | 無 |
 | [`codex.md`](./codex.md) | Codex 轉接器 | 無 |
-| [`container.md`](./container.md) | 容器 image | [`2026-12-10-floci-container-image`](../PRD/2026-12-10-floci-container-image.md) |
+| [`container.md`](./container.md) | 容器 image | 無 |
 | [`protocol.md`](./protocol.md) | 協定處理 | 無 |
 | [`release.md`](./release.md) | 建置與發版 | 無 |
 <!-- END_SPEC_DASHBOARD -->

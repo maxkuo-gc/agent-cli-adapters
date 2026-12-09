@@ -15,7 +15,7 @@
 
 ## 2. 系統行為與約束
 
-### image 裡有什麼 `[待實作: 2026-12-10-floci-container-image]`
+### image 裡有什麼
 
 | 路徑 | 內容 | 來源 |
 |---|---|---|
@@ -38,7 +38,7 @@
 | `CODEX_VERSION` | `0.170.0` | Codex CLI 的版本 |
 | `CODEX_SHA256_AMD64`、`CODEX_SHA256_ARM64` | 0.170.0 的值 | 兩個架構的 Codex 壓縮檔 SHA-256 |
 
-### 預設怎麼啟動 `[待實作: 2026-12-10-floci-container-image]`
+### 預設怎麼啟動
 
 image 設好下面的環境變數，沿用 Floci 基底 image 的 entrypoint 與指令。
 
@@ -53,9 +53,9 @@ image 設好下面的環境變數，沿用 Floci 基底 image 的 entrypoint 與
 
 Floci 只把 `PATH`、`HOME` 這類固定的環境變數轉傳給轉接器（[`protocol.md`](./protocol.md)〈子程序的環境變數〉），所以後三個變數到不了轉接器。轉接器靠 `CLI_ARGS` 裡的 `--claude-config-dir`、`--codex-home` 找登入資料夾，兩邊指向同一個地方。
 
-### 登入資料存在哪 `[待實作: 2026-12-10-floci-container-image]`
+### 登入資料存在哪
 
-`/app/cli-logins` 宣告成 volume。使用者用 named volume 掛上去，刪掉容器重建時登入還在。新建的 named volume 沿用 image 裡這個資料夾的擁有者 1001:0（WSL2 的 Docker Desktop 實測；Podman 待驗收確認）。
+`/app/cli-logins` 宣告成 volume。使用者用 named volume 掛上去，刪掉容器重建時登入還在。新建的 named volume 沿用 image 裡這個資料夾的擁有者 1001:0（WSL2 的 Docker Desktop 與 macOS 的 Podman 實測）。
 
 | 資料夾 | 內容 |
 |---|---|
@@ -66,14 +66,14 @@ Floci 只把 `PATH`、`HOME` 這類固定的環境變數轉傳給轉接器（[`p
 *  **不用主機的登入**：image 與指南都不把主機的 `~/.claude`、`~/.codex` 掛進容器。macOS 的 Claude Code 登入在鑰匙圈，Linux 容器讀不到；複製 Codex 的 `auth.json`，刷新 token 時主機那份會被登出。
 *  **登入資料是明文檔案**：能操作 Docker 的人都讀得到 volume 的內容。這個 image 只給一個人在自己的電腦上用。
 
-### 架構 `[待實作: 2026-12-10-floci-container-image]`
+### 架構
 
 image 跟著 build 的平台：Apple 晶片上是 linux/arm64，x86_64 上是 linux/amd64。Claude Code 安裝腳本自己判斷架構；Codex 依 `TARGETARCH` 選 `aarch64` 或 `x86_64` 的壓縮檔與對應的 SHA-256，其他架構 build 失敗。
 
 ## 3. 相依與資料合約
 
-### Floci 基底 image `[待實作: 2026-12-10-floci-container-image]`
+### Floci 基底 image
 
 *  **需要什麼**：含 `cli` 後端的 Floci（合併前是 floci-io/floci#10593），以 uid 1001 執行 Floci，`HOME` 是 `/app`
 *  **怎麼取得**：Floci 沒有發布 JVM 版的 image；從 Floci 原始碼用它的 `docker/Dockerfile` build
-*  **驗證過的**：Floci `45085fa94` 的 `docker/Dockerfile`（`eclipse-temurin:25-jre-noble`）
+*  **驗證過的**：Floci `45085fa94` 的 `docker/Dockerfile`（WSL2 的 Docker Desktop）與 `docker/Dockerfile.jvm-package`（macOS 的 Podman，Floci 先在本機編譯），兩者都以 `eclipse-temurin:25-jre-noble` 為底
