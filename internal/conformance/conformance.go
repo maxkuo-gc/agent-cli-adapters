@@ -119,7 +119,7 @@ type Invocation struct {
 	Stdin string
 	// Stdout defaults to a buffer captured in Result.Stdout.
 	Stdout io.Writer
-	// Context defaults to context.Background.
+	// Context defaults to one that is canceled after 10 seconds.
 	Context context.Context
 	// Environ entries are added to PATH, HOME and TMPDIR.
 	Environ []string
@@ -142,7 +142,11 @@ func Exec(t *testing.T, inv Invocation) Result {
 	}
 	ctx := inv.Context
 	if ctx == nil {
-		ctx = context.Background()
+		// A run that hangs fails the test with wrong output instead of
+		// blocking the whole test binary.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
 	}
 	env := append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + tmp}, inv.Environ...)
 	code := cli.Main(ctx, cli.Env{
