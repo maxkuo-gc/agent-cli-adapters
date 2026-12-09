@@ -82,7 +82,7 @@ docker exec -it -u 1001 floci claude auth login
 
 ## 使用範圍
 
-- 給一個人在自己的電腦上開發用，搭配 Floci 的原生執行檔或開發模式。
+- 給一個人在自己的電腦上開發用，搭配 Floci 的原生執行檔、開發模式，或用這個 repo 的 `docker/Dockerfile` build 的容器。
 - 用的是 CLI 本身的訂閱登入。CI、共用的 runner 或多人共用一個訂閱，請改用 Floci 的 `proxy` 後端配 API key；一個訂閱供多人使用違反 Anthropic 與 OpenAI 的條款。
 - 這個專案跟 Anthropic、OpenAI、Amazon Web Services 無關，不是它們的官方專案。Claude Code、Codex、Amazon Bedrock 是各自公司的商標，這裡只用來說明相容性。
 

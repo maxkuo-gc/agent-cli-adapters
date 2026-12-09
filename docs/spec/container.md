@@ -20,15 +20,16 @@
 | 路徑 | 內容 | 來源 |
 |---|---|---|
 | `/usr/local/bin/agent-cli-adapters` | 轉接器，靜態連結 | 第一階段用 Go 從 build context 的原始碼編，版本號由 `ADAPTER_VERSION` build 引數寫進（預設 `dev`） |
-| `/usr/local/bin/claude` | Claude Code CLI，單一執行檔 | 第二階段用 Claude Code 官方安裝腳本（`https://claude.ai/install.sh`）裝 `CLAUDE_CODE_VERSION` 指定的版本，再複製出來 |
+| `/usr/local/bin/claude` | Claude Code CLI，單一執行檔 | 第二階段用 Claude Code 官方安裝腳本（`https://claude.ai/install.sh`）裝 `CLAUDE_CODE_VERSION` 指定的版本，用 Dockerfile 裡寫死的 SHA-256 核對（值是官方 `manifest.json` 的 checksum），再複製出來 |
 | `/usr/local/bin/codex` | Codex CLI，靜態連結的 musl 版 | 第二階段從 `github.com/openai/codex` 的 Release 下載 `codex-<架構>-unknown-linux-musl.tar.gz`，用 Dockerfile 裡寫死的 SHA-256 核對 |
-| `/app/cli-logins/claude`、`/app/cli-logins/codex` | 空資料夾，擁有者 1001:0 | 第二階段建好再複製過來 |
+| `/app/cli-logins/claude`、`/app/cli-logins/codex` | 空資料夾，擁有者 1001:0，權限 0700（上一層 `/app/cli-logins` 是 0755，只看得到這兩個名稱） | 第二階段建好再複製過來 |
 
 其他檔案都來自 Floci 基底 image，Dockerfile 不改。
 
 *  **最後一階段只有 `COPY`、`ENV`、`VOLUME`**：不執行任何指令，所以不依賴基底 image 裡有沒有 shell 或套件管理工具。
 *  **不放任何憑證**：image 的任何一層都**不得（MUST NOT）** 含 `.credentials.json`、`auth.json`、token 或 API key。登入只在容器執行後發生，寫進登入資料夾的 volume。
-*  **CLI 的版本寫死**：沒給 build 引數時用 Dockerfile 的預設版本，預設值是最近一次驗收過的版本。換版本時要一起換 Codex 的 SHA-256。
+*  **CLI 的版本與 SHA-256 寫死**：沒給 build 引數時用 Dockerfile 的預設版本，預設值是最近一次驗收過的版本。換版本時要一起換兩支 CLI 各兩個架構的 SHA-256，對不上 build 就失敗。
+*  **其他來源沒有釘死**：`golang:1.27`、`ubuntu:24.04` 這兩個建置用的 image 與 apt 套件跟著上游更新，Floci 基底 image 由使用者自己 build。
 
 | build 引數 | 預設 | 作用 |
 |---|---|---|
@@ -36,6 +37,7 @@
 | `ADAPTER_VERSION` | `dev` | 寫進轉接器的版本號 |
 | `CLAUDE_CODE_VERSION` | `2.1.337` | Claude Code 的版本 |
 | `CODEX_VERSION` | `0.170.0` | Codex CLI 的版本 |
+| `CLAUDE_CODE_SHA256_AMD64`、`CLAUDE_CODE_SHA256_ARM64` | 2.1.337 的值 | 兩個架構的 Claude Code 執行檔 SHA-256 |
 | `CODEX_SHA256_AMD64`、`CODEX_SHA256_ARM64` | 0.170.0 的值 | 兩個架構的 Codex 壓縮檔 SHA-256 |
 
 ### 預設怎麼啟動
@@ -55,7 +57,7 @@ Floci 只把 `PATH`、`HOME` 這類固定的環境變數轉傳給轉接器（[`p
 
 ### 登入資料存在哪
 
-`/app/cli-logins` 宣告成 volume。使用者用 named volume 掛上去，刪掉容器重建時登入還在。新建的 named volume 沿用 image 裡這個資料夾的擁有者 1001:0（WSL2 的 Docker Desktop 與 macOS 的 Podman 實測）。
+`/app/cli-logins` 宣告成 volume。使用者用 named volume 掛上去，刪掉容器重建時登入還在。新建的 named volume 沿用 image 裡這個資料夾的擁有者 1001:0（WSL2 的 Docker Desktop 與 macOS 的 Podman 實測）與權限。
 
 | 資料夾 | 內容 |
 |---|---|
@@ -68,7 +70,7 @@ Floci 只把 `PATH`、`HOME` 這類固定的環境變數轉傳給轉接器（[`p
 
 ### 架構
 
-image 跟著 build 的平台：Apple 晶片上是 linux/arm64，x86_64 上是 linux/amd64。Claude Code 安裝腳本自己判斷架構；Codex 依 `TARGETARCH` 選 `aarch64` 或 `x86_64` 的壓縮檔與對應的 SHA-256，其他架構 build 失敗。
+image 跟著 build 的平台：Apple 晶片上是 linux/arm64，x86_64 上是 linux/amd64。Claude Code 安裝腳本自己判斷架構，Dockerfile 依 `TARGETARCH` 選對應的 SHA-256；Codex 依 `TARGETARCH` 選 `aarch64` 或 `x86_64` 的壓縮檔與對應的 SHA-256。其他架構 build 失敗。
 
 ## 3. 相依與資料合約
 

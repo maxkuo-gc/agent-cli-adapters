@@ -82,7 +82,7 @@ Building the Floci image, Codex, Podman and troubleshooting: [`docs/guide/guide-
 
 ## Scope
 
-- For one person developing on their own machine, with Floci running as a native binary or in dev mode.
+- For one person developing on their own machine, with Floci running as a native binary, in dev mode, or in a container built from this repository's `docker/Dockerfile`.
 - It uses the CLI's own subscription sign-in. For CI, shared runners, or several people sharing one plan, use Floci's `proxy` backend with an API key instead; sharing one subscription among several people breaks Anthropic's and OpenAI's terms.
 - This project is not affiliated with Anthropic, OpenAI or Amazon Web Services, and is not an official project of theirs. Claude Code, Codex and Amazon Bedrock are trademarks of their owners and are named here only to describe compatibility.
 

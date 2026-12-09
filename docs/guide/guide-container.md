@@ -15,10 +15,12 @@ Floci 沒有發布 JVM 版的 image，要從 Floci 的原始碼 build。`cli` �
 ```bash
 git clone https://github.com/floci-io/floci.git
 cd floci
-git fetch origin pull/10593/head:cli-backend
-git switch cli-backend
+git fetch origin pull/10593/head
+git switch --detach 45085fa94
 docker build -f docker/Dockerfile -t floci-cli-backend .
 ```
+
+`45085fa94` 是這份指南驗證過的 commit。那個 PR 之後有新的 commit 時，可以換成新的，但沒有驗證過。
 
 Floci 會在容器裡用 Maven 編譯，第一次要十分鐘左右。完成後 `docker image ls floci-cli-backend` 會列出這個 image。
 
@@ -62,7 +64,7 @@ docker volume create floci-cli-logins
 docker run -d --name floci -p 127.0.0.1:4566:4566 -v floci-cli-logins:/app/cli-logins floci-cli
 ```
 
-預設用 Claude Code 回答。要改用 Codex，啟動時多加一個環境變數：
+預設用 Claude Code 回答。要改用 Codex，用下面這一行取代上面的 `docker run`（已經啟動過的話，先 `docker rm -f floci`）：
 
 ```bash
 docker run -d --name floci -p 127.0.0.1:4566:4566 -v floci-cli-logins:/app/cli-logins \
@@ -72,7 +74,7 @@ docker run -d --name floci -p 127.0.0.1:4566:4566 -v floci-cli-logins:/app/cli-l
 
 `docker logs floci` 出現 `Listening on: http://0.0.0.0:4566` 就是啟動好了。
 
-**port 只綁在 `127.0.0.1`**：寫成 `-p 4566:4566` 的話，Docker 會在所有網路介面上開 4566，同一個網路上的人都能透過 Floci 用你的訂閱。
+**port 只綁在 `127.0.0.1`**：寫成 `-p 4566:4566` 的話，Docker 會在所有網路介面上開 4566，同一個網路上的人都能透過 Floci 用你的訂閱。同樣的理由，不要用 `-P` 或 `--network host` 啟動，也不要把這個容器接到有其他人的服務在用的 Docker 網路。
 
 ---
 
@@ -137,7 +139,7 @@ print(response["output"]["message"]["content"][0]["text"])
 | 要做的事 | 怎麼做 |
 |---|---|
 | 從 Claude Code 換成 Codex（或反過來） | `docker rm -f floci`，再照第 3 節用另一組 `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS` 啟動。兩支 CLI 的登入都留在同一個 volume |
-| 升級 CLI | 照第 2 節重新 build，加上 `--build-arg CLAUDE_CODE_VERSION=<版本>`；換 Codex 的版本時要一起給 `CODEX_VERSION`、`CODEX_SHA256_AMD64`、`CODEX_SHA256_ARM64`（值在 Codex 的 GitHub Release 頁面，每個檔案旁的 sha256）。然後刪掉容器、重新啟動 |
+| 升級 CLI | 照第 2 節重新 build。Claude Code 加上 `--build-arg CLAUDE_CODE_VERSION=<版本>` 與 `CLAUDE_CODE_SHA256_AMD64`、`CLAUDE_CODE_SHA256_ARM64`（值在 `https://downloads.claude.ai/claude-code-releases/<版本>/manifest.json`）；Codex 加上 `CODEX_VERSION`、`CODEX_SHA256_AMD64`、`CODEX_SHA256_ARM64`（值在 Codex 的 GitHub Release 頁面，每個檔案旁的 sha256）。然後刪掉容器、重新啟動 |
 | 登出、清掉登入資料 | `docker rm -f floci` 之後 `docker volume rm floci-cli-logins` |
 
 ---
@@ -156,6 +158,8 @@ print(response["output"]["message"]["content"][0]["text"])
 | 呼叫回 `ValidationException`，訊息是 `... cannot use model ...` | 你的訂閱用不了這個型號 | 換一個型號 ID |
 | boto3 `ReadTimeoutError` | boto3 的讀取逾時比 Floci 短 | 照第 5 節把 `read_timeout` 調到 330 秒 |
 | `docker build` 停在 Codex 那一步，訊息有 `sha256sum: WARNING: 1 computed checksum did NOT match` | `CODEX_VERSION` 與 SHA-256 對不上 | 從 Codex 的 GitHub Release 頁面重新抄兩個架構的 sha256 |
-| `docker build` 失敗，訊息是 `no Codex CLI build for architecture ...` | 只支援 amd64 與 arm64 | 換一台 amd64 或 arm64 的機器 |
+| `docker build` 失敗，訊息是 `no Codex CLI build for architecture ...` 或 `no Claude Code build for architecture ...` | 只支援 amd64 與 arm64 | 換一台 amd64 或 arm64 的機器 |
+| `docker build` 一開始就失敗，訊息是 `base name (${FLOCI_IMAGE}) should not be blank` | 沒給 `FLOCI_IMAGE` | 照第 2 節加上 `--build-arg FLOCI_IMAGE=floci-cli-backend` |
+| `docker build` 停在 Claude Code 那一步，訊息有 `computed checksum did NOT match` | `CLAUDE_CODE_VERSION` 與 SHA-256 對不上 | 從 `https://downloads.claude.ai/claude-code-releases/<版本>/manifest.json` 抄 `linux-x64` 與 `linux-arm64` 的 `checksum` |
 | 第 1 節的 build 停在 `RUN mvn clean package`，log 有 `java.lang.OutOfMemoryError: Java heap space` | 容器裡的記憶體不夠 Floci 編譯（Podman 預設的 6 GB VM 實測會這樣） | 照第 1 節改成本機編譯、再用 `docker/Dockerfile.jvm-package` 包 |
 | Floci 啟動後立刻停下，log 說找不到指令 | `FLOCI_IMAGE` 指到的不是有 `cli` 後端的 Floci，或第 2 節的 build 沒有成功 | 重做第 1、2 節，確認第 2 節的三行版本都印得出來 |
