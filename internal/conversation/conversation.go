@@ -97,7 +97,7 @@ func parseSystem(raw json.RawMessage) (string, error) {
 	if isNull(raw) {
 		return "", nil
 	}
-	var blocks []map[string]json.RawMessage
+	var blocks []json.RawMessage
 	if err := json.Unmarshal(raw, &blocks); err != nil {
 		return "", invalid("system is not a list of system blocks.")
 	}
@@ -126,8 +126,8 @@ func splitMessages(raw json.RawMessage) ([]json.RawMessage, error) {
 }
 
 type rawMessage struct {
-	Role    json.RawMessage              `json:"role"`
-	Content []map[string]json.RawMessage `json:"content"`
+	Role    json.RawMessage   `json:"role"`
+	Content []json.RawMessage `json:"content"`
 }
 
 // parseMessages finishes check 5 for message content before it runs check 7,
@@ -136,7 +136,8 @@ func parseMessages(items []json.RawMessage) ([]message, error) {
 	decoded := make([]*rawMessage, len(items))
 	for i, item := range items {
 		var m rawMessage
-		if isObject(item) && json.Unmarshal(item, &m) == nil {
+		// content must be present and an array; null decodes to a nil slice.
+		if isObject(item) && json.Unmarshal(item, &m) == nil && m.Content != nil {
 			decoded[i] = &m
 		}
 	}
@@ -167,8 +168,9 @@ func parseMessages(items []json.RawMessage) ([]message, error) {
 }
 
 // parseBlock accepts text and cachePoint keys and rejects every other key.
-func parseBlock(b map[string]json.RawMessage, path string) (block, error) {
-	if b == nil {
+func parseBlock(raw json.RawMessage, path string) (block, error) {
+	var b map[string]json.RawMessage
+	if !isObject(raw) || json.Unmarshal(raw, &b) != nil {
 		return block{}, invalid(path + " is not a valid content block.")
 	}
 	var out block

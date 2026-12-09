@@ -45,6 +45,7 @@ agent-cli-adapters --help
 Floci 不轉傳額外的環境變數，所以轉接器的設定一律從參數來，寫在 Floci 的 `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS`。Floci 直接執行指令、不經過 shell，所以參數裡的 `~` 不會被展開。
 
 *  **`--model` 由執行轉接器的人決定，不套用型號 ID 的換算規則**：可以是 `sonnet` 這類 CLI 自己的別名。值不能是空字串、不能有空白或控制字元、不能以 `-` 開頭，不符合就是參數錯誤。
+*  **執行檔路徑可以是相對路徑**：`--claude-path`、`--codex-path` 的相對路徑以轉接器的工作目錄為準，在切到執行資料夾之前換成絕對路徑。
 *  **兩個資料夾參數要是絕對路徑**：`--claude-config-dir`、`--codex-home` 給相對路徑或以 `~` 開頭時是參數錯誤。轉接器在執行資料夾啟動 CLI，相對路徑會指到錯的地方。
 *  **參數錯誤**：沒有子指令、子指令不認得、參數不認得、缺值或值不合上面的規則時，stdout 印一個 `internal` 錯誤事件，訊息是 `Invalid arguments: <哪裡不對>. Run agent-cli-adapters --help for usage.`；stderr 印用法；結束碼 2。不讀 stdin、不啟動 CLI。
 *  **`--version`**：stdout 印一行 `agent-cli-adapters <版本號>`（見 [`release.md`](./release.md)〈版本號從哪來〉），結束碼 0。
@@ -88,7 +89,7 @@ sequenceDiagram
 | 6 | `messages` 是非空的陣列 | `The request has no messages.` |
 | 7 | 每則訊息是物件、`content` 是陣列，`role` 是 `user` 或 `assistant`，從第一則開始檢查 | `messages[<i>] is not a valid message.`；`messages[<i>].role must be user or assistant.` |
 | 8 | 最後一則的 `role` 是 `user` | `The last message must come from the user.` |
-| 9 | 最後一則至少有一個非空的 `text` 區塊 | `The last message has no text.` |
+| 9 | 最後一則的文字不是空的，也不是只有空白 | `The last message has no text.` |
 | 10 | 型號 ID 換算得出 CLI 型號（〈型號 ID 怎麼換算〉） | 見那一節 |
 
 欄位路徑用 Converse body 裡的 JSON 路徑，陣列索引從 0 開始，例如 `toolConfig`、`messages[1].content[0].image`、`system[0].guardContent`。`<i>` 也從 0 開始。
@@ -222,9 +223,11 @@ CLI 一律在新的程序群組啟動。轉接器要結束 CLI 時，對整個�
 |---|---|---|
 | 收到 SIGTERM（Floci 逾時或呼叫端斷線） | 結束 CLI 程序群組，不再印任何事件 | 143 |
 | 收到 SIGINT（直接執行時按 Ctrl-C） | 同上 | 130 |
-| 寫 stdout 失敗（Floci 已經關掉讀取端） | 結束 CLI 程序群組 | 1 |
+| 寫 stdout 失敗（Floci 已經關掉讀取端） | 結束 CLI 程序群組，刪掉執行資料夾 | 1 |
 | CLI 正常結束、印完事件 | 確認 CLI 程序群組已經結束（Codex 要自己結束 `codex app-server`） | 0 |
 | CLI 自己結束了，但程序群組裡還有它開的子程序 | 對剩下的程序群組做同樣的 SIGTERM、SIGKILL | 不變 |
+
+轉接器忽略 SIGPIPE：沒忽略的話，Floci 關掉讀取端之後的第一次寫入就會讓轉接器被 SIGPIPE 直接結束（結束碼 141），來不及結束 CLI 程序群組，也不會刪執行資料夾。
 
 Floci 送 SIGTERM 之後 2 秒會送 SIGKILL 給轉接器與它看過的子孫程序，1.5 秒留了餘裕。只結束 CLI 本身、不結束程序群組的話，CLI 開的子程序（例如 Node 的工作程序）會留在背景繼續用掉額度。轉接器自己被 SIGKILL 時，CLI 雖然在另一個程序群組，仍是轉接器的子孫程序，由 Floci 結束。
 
@@ -240,6 +243,7 @@ Floci 在轉接器沒有印錯誤事件就失敗時（非 0 結束、輸出不�
 | `cli_output_unparsable` | warn | `cli`、`line_number` |
 | `cli_started` | debug | `cli`、`cli_model`、`operation`、`request_id` |
 | `cli_finished` | debug | `cli`、`duration_ms`、`input_tokens`、`output_tokens` |
+| `run_dir_remove_failed` | warn | `error` |
 
 log **不得（MUST NOT）** 記系統提示、對話稿、訊息內容與憑證：Floci 會把 stderr 的尾端原樣回給呼叫端。
 

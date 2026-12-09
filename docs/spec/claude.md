@@ -56,10 +56,10 @@ stdout 一行一個 JSON，依 `type` 處理：
 | `stream_event`，`event.type` 是 `content_block_delta`、`event.delta.type` 是 `text_delta` | 把 `event.delta.text` 印成一個 `contentBlockDelta` |
 | 其他 `stream_event` | 不印。包括 `message_start`、`content_block_start`、`content_block_stop`、`message_delta`、`message_stop`，以及 `delta.type` 是 `thinking_delta`、`signature_delta` 的 `content_block_delta` |
 | `rate_limit_event` | 記下 `rate_limit_info.status` 與 `resetsAt`，失敗時判斷額度用（〈失敗怎麼分類〉） |
-| `result`，`is_error` 是 false | 印 `messageStop`，再印 `metadata` 的用量，結束 |
+| `result`，`is_error` 是 false | 印 `messageStop`，再印 `metadata` 的用量，結束。前面一段文字都沒印過、`result` 卻有文字時，先把 `result` 印成一個 `contentBlockDelta` |
 | `result`，`is_error` 是 true | 照〈失敗怎麼分類〉印錯誤事件，結束 |
 | `assistant`、`user`、`system`，或其他 `type` | 不印；完整的 assistant 訊息已經逐段印過 |
-| 不是合法 JSON | 跳過這一行，記一筆 `cli_output_unparsable` |
+| 不是合法 JSON | 跳過這一行，記一筆 `cli_output_unparsable`。是 JSON 但有欄位型別不對時不跳過，其他欄位照用 |
 
 用量從 result 行的 `usage` 算：
 
@@ -82,7 +82,7 @@ stdout 一行一個 JSON，依 `type` 處理：
 | 1 | `not logged in`、`failed to authenticate`、`invalid api key`；或同時有 `401` 與 `oauth` | `accessDenied` | `Not logged in` 與 `Failed to authenticate` 實測（Claude Code 2.1.x）；`401` 加 `OAuth` 實測，出現前 `claude` 會先自己重試約 4 秒；`invalid api key` 未驗證 |
 | 2 | `issue with the selected model` | `validation`（型號不能用） | 實測（Claude Code 2.1.x） |
 | 3 | `prompt is too long`、`context window`、`context length`、`too many tokens` | `validation`（`Input is too long for requested model.`） | 未驗證，沒看過實際的文字 |
-| 4 | `usage limit`、`rate limit`、`rate_limit`、`429` | `throttling` | 未驗證，沒有真的用完過 |
+| 4 | `usage limit`、`rate limit`、`rate_limit`，或前後都不是數字的 `429` | `throttling` | 未驗證，沒有真的用完過 |
 | 5 | 都沒對上，而且這次的額度事件 `status` 是 `rejected` | `throttling` | 未驗證，`rejected` 是否代表用完沒有查證 |
 | 6 | 都沒對上 | `modelError` | 有 result 行：`Claude Code failed: it reported an error.`；沒有：見〈輸出怎麼讀〉 |
 
