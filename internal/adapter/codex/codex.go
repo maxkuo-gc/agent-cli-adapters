@@ -61,6 +61,11 @@ var baseArguments = []string{
 	"--disable", "plugins", "--disable", "apps", "--disable", "image_generation",
 	"--disable", "goals", "--disable", "hooks", "--disable", "shell_tool",
 	"--disable", "view_image", "--disable", "multi_agent", "--disable", "skill_search",
+	// unified_exec is a command tool separate from shell_tool and on by default.
+	// codex-cli 0.170.0 offers it to no one once shell_tool is off, but nothing
+	// guarantees that; with it, the model could read any file the read-only
+	// sandbox allows.
+	"--disable", "unified_exec",
 }
 
 // Adapter runs Codex. Create it with New.

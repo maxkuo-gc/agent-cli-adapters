@@ -29,7 +29,7 @@ CODEX_HOME=<Codex 資料夾> <codex 的路徑> app-server \
   -c analytics.enabled=false \
   --disable plugins --disable apps --disable image_generation --disable goals \
   --disable hooks --disable shell_tool --disable view_image \
-  --disable multi_agent --disable skill_search \
+  --disable multi_agent --disable skill_search --disable unified_exec \
   -c mcp_servers.<name>.enabled=false   # config.toml 裡的每一個 MCP 伺服器各一組
 ```
 
@@ -39,10 +39,12 @@ app-server 在執行資料夾啟動。這組旗標的作用分四類：
 |---|---|
 | 不讀執行資料夾的 `AGENTS.md` | `project_doc_max_bytes=0` |
 | 不在請求裡加 skill、環境、權限、apps、協作模式的說明 | `skills.include_instructions=false` 與四個 `include_*_instructions=false` |
-| 關掉工具與會卡住的功能 | `web_search="disabled"`、`--disable` 的九個功能、`tools.experimental_request_user_input.enabled=false` |
+| 關掉工具與會卡住的功能 | `web_search="disabled"`、`--disable` 的十個功能、`tools.experimental_request_user_input.enabled=false` |
 | 不留紀錄、不送統計、不回思考摘要、回答長度跟 API 一樣 | `history.persistence="none"`、`analytics.enabled=false`、`model_reasoning_summary="none"`、`model_verbosity="medium"`（型號預設是 `low`，回答比 API 短） |
 
-codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disable skill_search`、`web_search="disabled"` 是 2026-12-09 加的，只確認過 app-server 能正常開 thread）。
+codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disable skill_search`、`web_search="disabled"` 是 2026-12-09 加的，只確認過 app-server 能正常開 thread；`--disable unified_exec` 是 2026-12-10 加的）。
+
+*  **`unified_exec` 要另外關**：它是跟 `shell_tool` 分開的執行指令工具，預設開啟。codex-cli 0.170.0 關掉 `shell_tool` 之後，不管有沒有關 `unified_exec`，請模型執行指令時 turn 裡都沒有執行指令的項目（本機與容器各實測一次）；但兩個開關之後可能不再連動，所以明確關掉。模型能執行指令的話，唯讀 sandbox 擋不住它讀取電腦上的檔案。
 
 > **`--disable goals` 與 `tools.experimental_request_user_input.enabled=false` 少了任何一個，模型就可能呼叫沒有人會回答的工具，回答卡住直到 Floci 逾時，而且不會有錯誤訊息。**
 
