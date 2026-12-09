@@ -24,14 +24,27 @@ docker build -f docker/Dockerfile -t floci-cli-backend .
 
 Floci 會在容器裡用 Maven 編譯，第一次要十分鐘左右。完成後 `docker image ls floci-cli-backend` 會列出這個 image。
 
-容器裡的記憶體不夠時（Podman 的預設 VM 常見），編譯會停在 `RUN mvn clean package`，log 有 `java.lang.OutOfMemoryError: Java heap space`。這時改成在本機編譯、再包成 image（需要 JDK 25）：
+**build 之前先確認 Docker 或 Podman 能用多少記憶體。** Floci 的 `docker/Dockerfile` 沒有設定 Maven 能用多少記憶體，Java 預設只拿容器能用的四分之一；給得太少，編譯會停在 `RUN mvn clean package`，log 有 `java.lang.OutOfMemoryError: Java heap space`。查自己的環境：
 
 ```bash
-./mvnw -B -q package -DskipTests -Dcheckstyle.skip
-docker build -f docker/Dockerfile.jvm-package -t floci-cli-backend .
+docker info --format '{{.MemTotal}}'
+podman info --format '{{.Host.MemTotal}}'
 ```
 
-或是把 Podman VM 的記憶體調大後重試（未驗證）。
+印出的是 bytes。實測過的兩個環境：
+
+| 環境 | 能用的記憶體 | 照上面的指令 build |
+|---|---|---|
+| Windows 的 WSL2，Docker Desktop | 約 15.5 GiB | 成功 |
+| macOS（Apple 晶片），Podman 預設的 VM | 約 5.8 GiB | 失敗，`OutOfMemoryError` |
+
+記憶體不夠時，照你的環境選一個：
+
+| 做法 | 適用 | 實測 |
+|---|---|---|
+| build 時讓 Maven 多拿一點記憶體：`podman build --env MAVEN_OPTS=-Xmx4g -f docker/Dockerfile -t floci-cli-backend .` | 只有 Podman；`docker build` 沒有 `--env` | macOS 的 Podman 預設 VM（約 5.8 GiB）上成功。這個變數會留在 Floci 的 image 裡，執行時用不到，沒有影響 |
+| 在本機編譯，再包成 image：先 `./mvnw -B -q package -DskipTests -Dcheckstyle.skip`，再 `docker build -f docker/Dockerfile.jvm-package -t floci-cli-backend .` | Docker 與 Podman 都可以；本機要有 JDK 25 | macOS 的 Podman 預設 VM 上成功 |
+| 把 Docker Desktop 或 Podman VM 的記憶體調大，再用上面原本的指令 | Docker 與 Podman 都可以 | 未驗證要調到多少；15.5 GiB 的環境沒有問題 |
 
 ---
 
@@ -146,7 +159,10 @@ print(response["output"]["message"]["content"][0]["text"])
 
 ## 7. 用 Podman
 
-指令都一樣，把 `docker` 換成 `podman`。差別只有一處：自己 build 的 image 名稱前面要加 `localhost/`，所以第 2 節的引數寫 `--build-arg FLOCI_IMAGE=localhost/floci-cli-backend`。
+指令都一樣，把 `docker` 換成 `podman`。差別有兩處：
+
+- Podman 預設的 VM 記憶體不夠編譯 Floci，第 1 節的 build 要加 `--env MAVEN_OPTS=-Xmx4g`（見第 1 節的記憶體說明）。
+- 自己 build 的 image 名稱前面要加 `localhost/`，所以第 2 節的引數寫 `--build-arg FLOCI_IMAGE=localhost/floci-cli-backend`。
 
 ---
 
@@ -161,5 +177,5 @@ print(response["output"]["message"]["content"][0]["text"])
 | `docker build` 失敗，訊息是 `no Codex CLI build for architecture ...` 或 `no Claude Code build for architecture ...` | 只支援 amd64 與 arm64 | 換一台 amd64 或 arm64 的機器 |
 | `docker build` 一開始就失敗，訊息是 `base name (${FLOCI_IMAGE}) should not be blank` | 沒給 `FLOCI_IMAGE` | 照第 2 節加上 `--build-arg FLOCI_IMAGE=floci-cli-backend` |
 | `docker build` 停在 Claude Code 那一步，訊息有 `computed checksum did NOT match` | `CLAUDE_CODE_VERSION` 與 SHA-256 對不上 | 從 `https://downloads.claude.ai/claude-code-releases/<版本>/manifest.json` 抄 `linux-x64` 與 `linux-arm64` 的 `checksum` |
-| 第 1 節的 build 停在 `RUN mvn clean package`，log 有 `java.lang.OutOfMemoryError: Java heap space` | 容器裡的記憶體不夠 Floci 編譯（Podman 預設的 6 GB VM 實測會這樣） | 照第 1 節改成本機編譯、再用 `docker/Dockerfile.jvm-package` 包 |
+| 第 1 節的 build 停在 `RUN mvn clean package`，log 有 `java.lang.OutOfMemoryError: Java heap space` | Docker 或 Podman 能用的記憶體不夠 Floci 編譯（Podman 預設的 VM 約 5.8 GiB，實測會這樣） | 照第 1 節的表選一個做法：Podman 加 `--env MAVEN_OPTS=-Xmx4g`，或改成本機編譯再用 `docker/Dockerfile.jvm-package` 包 |
 | Floci 啟動後立刻停下，log 說找不到指令 | `FLOCI_IMAGE` 指到的不是有 `cli` 後端的 Floci，或第 2 節的 build 沒有成功 | 重做第 1、2 節，確認第 2 節的三行版本都印得出來 |
