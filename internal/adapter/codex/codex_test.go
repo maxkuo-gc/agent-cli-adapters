@@ -324,7 +324,7 @@ func TestToolsAndWaitingFeaturesAreTurnedOff(t *testing.T) {
 	argv := readFile(t, filepath.Join(r.Home, "argv"))
 	// Without these the model can call tools nobody answers and the turn hangs.
 	for _, want := range []string{
-		"--disable\ngoals\n", "--disable\nshell_tool\n", "--disable\nmulti_agent\n",
+		"--disable\ngoals\n", "--disable\nshell_tool\n", "--disable\nmulti_agent\n", "--disable\nunified_exec\n",
 		"tools.experimental_request_user_input.enabled=false\n", `web_search="disabled"` + "\n",
 		"project_doc_max_bytes=0\n", `history.persistence="none"` + "\n",
 	} {

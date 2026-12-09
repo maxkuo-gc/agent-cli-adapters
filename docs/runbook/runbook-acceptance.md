@@ -106,6 +106,44 @@ make acceptance
 
 ---
 
-## 4. 記錄驗收過的版本
+## 4. 在容器裡跑一次
+
+改了 `docker/Dockerfile`、換了 CLI 的版本，或 Floci 的 image 有變時做這一節。平台各跑一次：macOS（Apple 晶片）用 Podman、x86_64 用 Docker Desktop，指令把 `docker` 換成 `podman` 即可，只有 `FLOCI_IMAGE` 這個 build 引數在 Podman 上要寫成 `localhost/floci-cli-backend`。
+
+1. 照 [`../guide/guide-container.md`](../guide/guide-container.md) 第 1、2 節 build 兩個 image，第 2 節的三行版本都要印得出來。
+
+2. 確認 image 的檔案系統裡沒有任何登入資料（最後一階段只有 `COPY`，各層只有三支執行檔與空的登入資料夾）：
+
+   ```bash
+   docker run --rm --entrypoint /bin/sh floci-cli -c 'find / -xdev \( -name .credentials.json -o -name auth.json \) 2>/dev/null | wc -l'
+   ```
+
+   輸出 `0` 才算通過。
+
+3. 用新的 volume 啟動（照指南第 3 節），還沒登入時從容器裡呼叫。Floci 的 image 本身有 Python 與 boto3，驗收腳本可以直接在容器裡跑：
+
+   ```bash
+   docker exec -i floci python3 - --model-id us.anthropic.claude-sonnet-5-5-v1:0 < scripts/acceptance/floci-converse.py
+   ```
+
+   要看到 `AccessDeniedException`，訊息含 `CLAUDE_CONFIG_DIR=/app/cli-logins/claude claude auth login`。
+
+4. 確認容器只掛了登入用的 volume，沒有掛主機的資料夾：
+
+   ```bash
+   docker inspect floci --format '{{range .Mounts}}{{.Type}} {{.Name}} {{.Destination}}{{"\n"}}{{end}}'
+   ```
+
+   只會列出 `volume floci-cli-logins /app/cli-logins`，以及 Floci 自己的 `/app/data`。
+
+5. 照指南第 4 節登入兩支 CLI，再跑一次第 3 步的指令：三行都是 `ok`。改成 Codex 的 `CLI_ARGS` 重建容器後，用 `--model-id openai.gpt-6-sol` 再跑一次。
+
+6. `docker rm -f floci`，用同一個 volume 重新啟動，不登入直接跑第 3 步：三行都是 `ok`。
+
+7. 逾時：用 `-e FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_REQUEST_TIMEOUT_SECONDS=2` 啟動，跑第 3 步會收到 `ModelTimeoutException`。5 秒後 `docker exec floci sh -c 'ps -eo comm | grep -c -E "^(claude|codex)$"'` 印出 `0`。
+
+---
+
+## 5. 記錄驗收過的版本
 
 兩份 README 的〈Install〉／〈安裝〉段落各記一行驗收過的 CLI 版本，在同一個 PR 改。

@@ -31,7 +31,7 @@ agent-cli-adapters --version
 
 ## 搭配 Floci
 
-在自己的電腦上執行 Floci（原生執行檔、JAR 或開發模式都可以；指令在 Floci 所在的地方執行），設定：
+在自己的電腦上執行 Floci（原生執行檔、JAR 或開發模式都可以；指令在 Floci 所在的地方執行；用容器跑見〈[用容器跑](#用容器跑)〉），設定：
 
 ```bash
 export FLOCI_SERVICES_BEDROCK_RUNTIME_BACKEND=cli
@@ -67,9 +67,22 @@ Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-hom
 
 錯誤會以 Bedrock 的錯誤回傳：沒有登入是 `AccessDeniedException`，額度用完是 `ThrottlingException`，型號不存在或輸入太長是 `ValidationException`，CLI 沒有安裝是 `ServiceUnavailableException`。
 
+## 用容器跑
+
+`docker/Dockerfile` 會 build 出一個 image，裡面有 Floci、轉接器、Claude Code 與 Codex CLI，給你在自己的電腦上用 Docker Desktop 或 Podman 跑。image 要自己 build（以 Floci 的 JVM image 為底），兩支 CLI 在容器裡各登入一次，登入資料留在 named volume：
+
+```bash
+docker build -f docker/Dockerfile --build-arg FLOCI_IMAGE=floci-cli-backend -t floci-cli .
+docker volume create floci-cli-logins
+docker run -d --name floci -p 127.0.0.1:4566:4566 -v floci-cli-logins:/app/cli-logins floci-cli
+docker exec -it -u 1001 floci claude auth login
+```
+
+怎麼 build Floci 的 image、用 Codex、用 Podman 與常見問題，見 [`docs/guide/guide-container.md`](./docs/guide/guide-container.md)。
+
 ## 使用範圍
 
-- 給一個人在自己的電腦上開發用，搭配 Floci 的原生執行檔或開發模式。
+- 給一個人在自己的電腦上開發用，搭配 Floci 的原生執行檔、開發模式，或用這個 repo 的 `docker/Dockerfile` build 的容器。
 - 用的是 CLI 本身的訂閱登入。CI、共用的 runner 或多人共用一個訂閱，請改用 Floci 的 `proxy` 後端配 API key；一個訂閱供多人使用違反 Anthropic 與 OpenAI 的條款。
 - 這個專案跟 Anthropic、OpenAI、Amazon Web Services 無關，不是它們的官方專案。Claude Code、Codex、Amazon Bedrock 是各自公司的商標，這裡只用來說明相容性。
 
@@ -98,6 +111,7 @@ make check     # 提交前跑，CI 跑同一組
 ├── .githooks/pre-commit      # 文件治理（make install 會啟用）
 ├── .github/workflows/        # ci.yml：PR 與合併後的檢查；release.yml：手動發版、附執行檔
 ├── .goreleaser.yaml          # macOS 與 Linux 的發版壓縮檔
+├── docker/Dockerfile         # Floci 加上轉接器與兩支 CLI 的 image
 ├── docs/
 │   ├── PRD/                  # 需求：這次要做什麼、怎樣算完成
 │   ├── spec/                 # 現況：系統現在怎麼運作

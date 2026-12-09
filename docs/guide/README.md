@@ -8,3 +8,4 @@
 
 | 文件 | 給誰 |
 |---|---|
+| [`guide-container.md`](./guide-container.md) | 用 Docker Desktop 或 Podman 跑 Floci 與轉接器的開發者 |
