@@ -49,6 +49,14 @@ func startBinary(t *testing.T, bin, fake string) (*exec.Cmd, io.ReadCloser, stri
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		// A test that failed early leaves the binary waiting; SIGTERM makes it
+		// stop its CLI too. Errors mean it has already exited.
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			_ = cmd.Wait()
+		}
+	})
 	return cmd, stdout, home, tmp
 }
 
