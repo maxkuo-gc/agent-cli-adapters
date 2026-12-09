@@ -10,7 +10,7 @@ status: "草稿"
 - 目標：提供一份 Dockerfile 範例，以 Floci 的 JVM image 為底，裝進 Linux 版的 `agent-cli-adapters`、Claude Code 與 Codex CLI，使用者在自己的電腦 build。
 - 目標：兩支 CLI 在容器裡各登入一次，登入資料存在 named volume，刪掉容器重建也不用再登入。
 - 目標：一份使用指南，從 build、登入、啟動到用 boto3 呼叫，照著做就能用。
-- 成功的樣子：在 macOS（Apple 晶片）上照指南 build 與登入，boto3 的 `converse` 與 `converse_stream` 經過容器裡的 Floci，用 Claude Code 與 Codex 都回答成功；刪掉容器、用同一個 volume 重建後，不用登入就能回答。
+- 成功的樣子：在 macOS（Apple 晶片，Podman）與 Windows 的 WSL2（x86_64，Docker Desktop）上照指南 build 與登入，boto3 的 `converse` 與 `converse_stream` 經過容器裡的 Floci，用 Claude Code 與 Codex 都回答成功；刪掉容器、用同一個 volume 重建後，不用登入就能回答。
 
 ## 2. 非目標
 - 不發布現成的 image，也不放上任何 registry：不重新散布 Claude Code，也不維護 image 的發版。使用者自己 build。
@@ -43,14 +43,14 @@ status: "草稿"
 - 程式：不改
 
 ## 5. 驗收條件
-- [ ] 在 macOS（Apple 晶片）上用 Podman build 成功；在容器裡以 uid 1001 執行 `agent-cli-adapters --version`、`claude --version`、`codex --version` 都印出版本。
+- [ ] 在 macOS（Apple 晶片）上用 Podman、在 Windows 的 WSL2（x86_64）上用 Docker Desktop 各 build 成功；兩邊都在容器裡以 uid 1001 執行 `agent-cli-adapters --version`、`claude --version`、`codex --version`，都印出版本。
 - [ ] image 的檔案系統與每一層都沒有 `.credentials.json`、`auth.json` 或任何 token。
 - [ ] 容器啟動、CLI 還沒登入時，`scripts/acceptance/floci-converse.py` 收到 `AccessDeniedException`，訊息含 `claude auth login`（Codex 是 `codex login`）與 volume 裡的設定資料夾。
-- [ ] 照指南在容器裡登入兩支 CLI 之後，`scripts/acceptance/floci-converse.py` 對 `claude` 與 `codex` 各跑一次，三項都通過。
+- [ ] 照指南在容器裡登入兩支 CLI 之後，`scripts/acceptance/floci-converse.py` 對 `claude` 與 `codex` 各跑一次，三項都通過。至少在一個平台完整跑過；另一個平台至少跑過 build、未登入的 `AccessDeniedException` 與 `claude` 的一次成功呼叫。
 - [ ] 刪掉容器、用同一個 volume 重建後，不再登入，`floci-converse.py` 對 `claude` 仍然通過。
 - [ ] 主機的 `~/.claude` 與 `~/.codex` 在整個驗收前後內容不變。
 - [ ] 一個請求進行中把 Floci 的請求逾時設成很短（例如 2 秒）讓它逾時，逾時後 5 秒內容器裡沒有 `claude` 程序。
 - [ ] 指南從 build 到第一次成功呼叫的每一個指令，都照著執行過一次。
 
 ## 6. 開放問題
-- Docker Desktop 與 linux/amd64 要不要列入驗收：這台機器只有 Podman（Apple 晶片），Docker Desktop 沒有安裝。不列入的話，指南寫明只在 Podman 與 Apple 晶片上驗證過。
+- 無。驗收平台已經定案：macOS 的 Podman（arm64）與 Windows WSL2 的 Docker Desktop（amd64）。
