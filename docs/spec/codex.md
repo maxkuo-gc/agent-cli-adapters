@@ -1,0 +1,165 @@
+# Codex 轉接器
+
+這份負責 `agent-cli-adapters codex`：怎麼啟動 `codex app-server`、怎麼關掉使用者的 MCP 伺服器、JSON-RPC 的往來、通知怎麼轉成事件、失敗怎麼分類。
+
+所有轉接器共用的部分在 [`protocol.md`](./protocol.md)，這份不重複。Claude Code 在 [`claude.md`](./claude.md)。為什麼用 `app-server` 而不用 `codex exec`，見 [ADR-0001](../adr/0001-drive-codex-through-app-server.md)。這份只談 Codex CLI，下文單講 Codex 時指的都是它。
+
+## 1. 核心名詞定義
+
+| 名詞 | 英文對照 | 系統定義與範疇 |
+|---|---|---|
+| Codex CLI | `codex` | OpenAI 的命令列工具 |
+| app-server | `codex_app_server` | `codex app-server`，在 stdin 與 stdout 上用 JSON-RPC 溝通的模式；轉接器每個轉接請求開一支，結束時結束它 |
+| JSON-RPC 訊息 | `rpc_message` | 一行一個 JSON 物件。有 `id` 與 `method` 是請求，只有 `id` 是回應，只有 `method` 是通知 |
+| thread、turn | `thread`、`turn` | app-server 的一段對話與其中的一輪；一個轉接請求開一個 thread、一個 turn |
+| 錯誤資訊 | `codex_error_info` | `error.codexErrorInfo`，是一個名稱字串（例如 `modelNotFound`），或 `{名稱: {"httpStatusCode": n}}` 這種物件 |
+| Codex 資料夾 | `codex_home` | 登入資料與 `config.toml` 所在的資料夾：`--codex-home`，預設 `$HOME/.codex` |
+
+## 2. 系統行為與約束
+
+### 怎麼啟動 app-server
+
+```bash
+CODEX_HOME=<Codex 資料夾> <codex 的路徑> app-server \
+  -c 'model_reasoning_summary="none"' -c 'model_verbosity="medium"' -c 'web_search="disabled"' \
+  -c project_doc_max_bytes=0 -c skills.include_instructions=false \
+  -c include_environment_context=false -c include_permissions_instructions=false \
+  -c include_apps_instructions=false -c include_collaboration_mode_instructions=false \
+  -c 'history.persistence="none"' -c tools.experimental_request_user_input.enabled=false \
+  -c analytics.enabled=false \
+  --disable plugins --disable apps --disable image_generation --disable goals \
+  --disable hooks --disable shell_tool --disable view_image \
+  --disable multi_agent --disable skill_search \
+  -c mcp_servers.<name>.enabled=false   # config.toml 裡的每一個 MCP 伺服器各一組
+```
+
+app-server 在執行資料夾啟動。這組旗標的作用分四類：
+
+| 類別 | 旗標 |
+|---|---|
+| 不讀執行資料夾的 `AGENTS.md` | `project_doc_max_bytes=0` |
+| 不在請求裡加 skill、環境、權限、apps、協作模式的說明 | `skills.include_instructions=false` 與四個 `include_*_instructions=false` |
+| 關掉工具與會卡住的功能 | `web_search="disabled"`、`--disable` 的九個功能、`tools.experimental_request_user_input.enabled=false` |
+| 不留紀錄、不送統計、不回思考摘要、回答長度跟 API 一樣 | `history.persistence="none"`、`analytics.enabled=false`、`model_reasoning_summary="none"`、`model_verbosity="medium"`（型號預設是 `low`，回答比 API 短） |
+
+codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disable skill_search`、`web_search="disabled"` 是 2026-12-09 加的，只確認過 app-server 能正常開 thread）。
+
+> **`--disable goals` 與 `tools.experimental_request_user_input.enabled=false` 少了任何一個，模型就可能呼叫沒有人會回答的工具，回答卡住直到 Floci 逾時，而且不會有錯誤訊息。**
+
+型號本身附帶的工具（例如改檔案用的 `apply_patch`）這組旗標拿不掉，送給模型的請求裡可能還有（未驗證，沒有抓過登入後送出的請求）。sandbox 是唯讀的，模型就算呼叫也寫不了檔；驗收時用「請它列出檔案、執行指令」的提示確認回答只有文字。
+
+### 關掉使用者的 MCP 伺服器
+
+`app-server` 沒有 `codex exec` 的 `--ignore-user-config`，會載入 `<Codex 資料夾>/config.toml` 裡的 MCP 伺服器，而且在開 thread 時就啟動它們（實測）。轉接器在啟動 app-server 之前讀這個檔，**只讀不改**，把 `mcp_servers` 底下的每一個名稱各加一組 `-c mcp_servers.<name>.enabled=false`。加了之後，MCP 伺服器在開 thread 時不會啟動（codex-cli 0.170.0 實測）。
+
+| 情況 | 轉接器的動作 |
+|---|---|
+| Codex 資料夾不存在 | `accessDenied`（〈失敗怎麼分類〉的未登入訊息），不啟動。Codex 遇到不存在的 `CODEX_HOME` 會直接以結束碼 1 結束（codex-cli 0.170.0 實測），沒有資料夾就代表沒在那裡登入過 |
+| 沒有 `config.toml` | 照常啟動，不加 MCP 的旗標 |
+| `config.toml` 讀不到（權限不足、是資料夾） | `internal`：`Could not read <路徑>. Fix the file or pass --codex-home.`，不啟動 |
+| `config.toml` 不是合法的 TOML，或 `mcp_servers` 不是表 | `internal`：`Could not parse <路徑>. Fix the file or pass --codex-home.`，不啟動 |
+| 有 MCP 伺服器的名稱含 `A-Za-z0-9_-` 以外的字元 | `internal`：`MCP server name <名稱> in <路徑> cannot be turned off by agent-cli-adapters. Rename it or pass --codex-home.`，不啟動 |
+
+> **讀不到 `config.toml` 時一定要失敗，不能照常啟動：照常啟動的話，使用者的 MCP 伺服器會被載入，`approvalPolicy` 是 `never`，模型可以不經詢問呼叫那些工具。**
+
+*  **只讀 `<Codex 資料夾>/config.toml`**：系統層的設定檔（例如 `/etc/codex/`）不讀，Codex 會不會載入那裡的 MCP 伺服器沒有驗證過（未驗證）。`config.toml` 裡的 `profile = "<名稱>"` 不用處理：codex-cli 0.170.0 遇到它會把整份 `config.toml` 當成無效、改用預設值（實測），轉接器也不傳 `--profile`。
+*  **名稱有特殊字元時不啟動**：名稱裡的 `.` 會被 `-c` 當成鍵的分隔，`-c` 的鍵怎麼加引號沒有驗證過。關不掉就不能啟動，理由同上。
+*  **驗證方式**：在 `config.toml` 設一個啟動時會寫標記檔的 MCP 伺服器，經轉接器跑完一個轉接請求後標記檔不存在，`config.toml` 沒有被改動。Codex 升版後要重跑（[`release.md`](./release.md)〈CLI 升版之後〉）。
+
+### JSON-RPC 的往來
+
+轉接器依序送下面四則，每個請求等到它的回應才送下一則。`id` 依序是 1、2、3。
+
+| 順序 | 訊息 | 內容 |
+|---|---|---|
+| 1 | `initialize`（請求） | `clientInfo`：`{"name": "agent-cli-adapters", "title": null, "version": <版本號>}`；`capabilities`：`{"experimentalApi": true}` |
+| 2 | `initialized`（通知） | 沒有內容 |
+| 3 | `thread/start`（請求） | `model`（CLI 型號）、`cwd`（執行資料夾的絕對路徑）、`ephemeral: true`、`sandbox: "read-only"`、`approvalPolicy: "never"`、`baseInstructions`（系統提示） |
+| 4 | `turn/start`（請求） | `threadId`（第 3 步回應的 `result.thread.id`）、`summary: "none"`、`input: [{"type": "text", "text": <對話稿>, "text_elements": []}]` |
+
+送完之後讀通知，直到〈通知怎麼轉成事件〉說結束為止，接著結束 app-server 的程序群組（[`protocol.md`](./protocol.md)〈收到 SIGTERM 或 stdout 寫不出去時〉）。app-server 自己不會結束。
+
+*  **`ephemeral: true`**：不帶的話，每個對話的內容都會寫進 Codex 資料夾，程序結束後還在。
+*  **`baseInstructions` 取代 Codex 內建的系統提示**：有系統提示時放它；沒有時放 `You are a helpful assistant.`。放空字串的效果沒有驗證過。
+*  **app-server 送來的請求**（有 `id` 也有 `method`，例如要求核准）一律回 `{"id": <同一個>, "error": {"code": -32601, "message": "not supported"}}`，不核准任何動作。`id` 原樣帶回，字串也一樣。
+*  **轉接器的請求收到 `error` 回應**：`modelError`，訊息 `Codex CLI failed: it rejected the <方法名稱> request.`。`id` 不是轉接器送過的請求時不理會。
+*  **空白行**：略過，不記 log。
+*  **app-server 在結束之前就關掉 stdout**：`modelError`，訊息 `Codex CLI failed: it ended without a final result (exit code <n>).`。
+
+### 通知怎麼轉成事件
+
+| 通知 | 轉接器的動作 |
+|---|---|
+| `item/agentMessage/delta` | `params.delta` 印成一個 `contentBlockDelta`。`params.itemId` 跟上一段不同、而且已經印過文字時，先印一段 `"\n\n"`，避免兩則訊息黏在一起 |
+| `thread/tokenUsage/updated` | 記下 `params.tokenUsage.last` 的 `inputTokens` 與 `outputTokens`；沒有 `last` 時保留上一次記的 |
+| `account/rateLimits/updated` | 看 `params.rateLimits` 的 `primary` 與 `secondary` 兩個額度視窗，`usedPercent` 到 100 的那些取最晚的 `resetsAt`，額度用完時寫進訊息；沒有用完的視窗就不寫時間（欄位意義未驗證，沒有真的用完過） |
+| `error`，`params.willRetry` 是 true | 照〈失敗怎麼分類〉看是不是未登入，是就印錯誤事件、結束；不是就繼續等，app-server 會自己重試 |
+| `error`，`params.willRetry` 是 false | 照〈失敗怎麼分類〉印錯誤事件，結束 |
+| `turn/completed`，`params.turn.status` 是 `completed` | 印 `messageStop`，有記到用量就印 `metadata`，結束 |
+| `turn/completed`，`params.turn.status` 是 `failed` | 照〈失敗怎麼分類〉看 `params.turn.error`，印錯誤事件，結束 |
+| `turn/completed`，其他 status | `modelError`：`Codex CLI failed: it reported <status 的值>.`，結束 |
+| `error` 或 `turn/completed` 的 `params` 讀不懂 | `modelError`：`Codex CLI failed: it reported an error.`，結束。不結束的話要等到 Floci 逾時 |
+| 其他通知 | 不處理 |
+
+codex-cli 0.170.0 實測：用量通知在 `turn/completed` 之前送到；失敗時先送 `willRetry` 為 false 的 `error`，再送 `status` 是 `failed` 的 `turn/completed`，兩則的錯誤資訊相同。轉接器處理第一則就結束，不等第二則。
+
+已經印過文字之後才收到 `willRetry` 為 true 的錯誤時，轉接器照樣等 app-server 重試。重試如果從頭重新串流，前面印過的文字收不回來，呼叫端會看到重複的開頭（未驗證，沒有看過串流中途斷線）。
+
+Codex 只送回答文字的片段：`summary` 是 `none`，思考過程不會變成 `item/agentMessage/delta`。一個回答可能有好幾則 agent message（例如先一句開場白再接正文），每則都照上表逐段印出，中間以空行隔開。
+
+### 失敗怎麼分類
+
+看錯誤資訊的名稱與 `httpStatusCode`，不看 `message` 的文字。由上往下，第一個對上的就是答案：
+
+| 錯誤資訊 | 錯誤種類 | 依據 |
+|---|---|---|
+| `httpStatusCode` 是 401，或名稱是 `unauthorized` | `accessDenied` | 實測：沒登入時是 `{"responseStreamDisconnected": {"httpStatusCode": 401}}`、`willRetry` 為 true，約 1 秒出現 |
+| 名稱是 `modelNotFound` | `validation`（型號不能用） | 實測：codex-cli 0.170.0 用 ChatGPT 帳號登入、型號 `gpt-nonexistent-9`，`thread/start` 成功，約 3 秒後送出 |
+| 名稱是 `contextWindowExceeded` | `validation`（`Input is too long for requested model.`） | 靜態查核 |
+| `httpStatusCode` 是 429，或名稱是 `usageLimitExceeded`、`rateLimitExceeded` | `throttling` | 靜態查核，沒有真的用完過 |
+| 其他 | `modelError`：`Codex CLI failed: it reported <名稱>.`，沒有錯誤資訊時寫 `an error` | — |
+
+> **看到 401 要立刻停，即使 `willRetry` 是 true：沒登入時 Codex 不會送 `unauthorized`，而是帶 401 的重試通知，重試約 16 秒才放棄，最後的錯誤資訊是 `httpConnectionFailed`。只認 `unauthorized` 的話，呼叫端要白等 16 秒，最後還被分類成 `modelError`。**
+
+## 3. 相依與資料合約
+
+### app-server 的通知
+
+*  **傳輸方式**：`codex app-server` 的 stdout，一行一個 JSON-RPC 訊息
+*  **資料結構**（只列轉接器讀的欄位）：
+
+```go
+type rpcMessage struct {
+	ID     *int64          `json:"id,omitempty"`
+	Method string          `json:"method,omitempty"`
+	Params json.RawMessage `json:"params,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  *rpcError       `json:"error,omitempty"`
+}
+
+type agentMessageDelta struct {
+	ItemID string `json:"itemId"`
+	Delta  string `json:"delta"`
+}
+
+type errorNotification struct {
+	WillRetry bool       `json:"willRetry"`
+	Error     codexError `json:"error"`
+}
+
+type codexError struct {
+	CodexErrorInfo json.RawMessage `json:"codexErrorInfo"` // a name, or {name: {"httpStatusCode": n}}
+}
+
+type turnCompleted struct {
+	Turn struct {
+		Status string      `json:"status"` // completed, failed, interrupted
+		Error  *codexError `json:"error,omitempty"`
+	} `json:"turn"`
+}
+```
+
+### config.toml
+
+*  **讀哪裡**：`<Codex 資料夾>/config.toml`，只讀
+*  **讀什麼**：`mcp_servers` 表底下的名稱。TOML 的寫法很多種（`[mcp_servers.x]`、行內表、點分鍵），用 TOML 函式庫（`github.com/BurntSushi/toml`）解析，不自己比對字串

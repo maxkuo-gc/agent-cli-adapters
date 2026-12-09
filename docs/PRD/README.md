@@ -47,7 +47,7 @@ status 寫在 frontmatter，只有五種值：
 由 `scripts/docs-governance-prd.sh` 依每份 PRD 的 status 產生，不要手改。只掃根目錄。
 
 <!-- BEGIN_PRD_DASHBOARD -->
-### 已確認
+### 部分已實作
 | 日期 | 標題 | 檔案 |
 |---|---|---|
 | 2026-12-09 | 第一版轉接器：Claude Code 與 Codex 的純文字對話 | [`2026-12-09-claude-codex-adapters.md`](./2026-12-09-claude-codex-adapters.md) |

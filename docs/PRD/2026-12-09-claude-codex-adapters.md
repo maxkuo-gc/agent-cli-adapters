@@ -1,5 +1,5 @@
 ---
-status: "已確認"
+status: "部分已實作"
 ---
 
 # PRD: 第一版轉接器：Claude Code 與 Codex 的純文字對話
@@ -67,23 +67,25 @@ status: "已確認"
 - 發版：`.goreleaser.yaml`、`.github/workflows/release.yml`
 
 ## 5. 驗收條件
-- [ ] `make check` 全過，整體覆蓋率至少 85%（不含 `cmd/`）。
-- [ ] 協定測試對 `claude` 與 `codex` 兩個轉接器都跑過，涵蓋純文字、多輪、系統提示、串流、每一種錯誤與 SIGTERM，全部通過。
-- [ ] 帶 `toolConfig` 的轉接請求：stdout 只有一行 `validation` 錯誤，結束碼非 0，假 CLI 沒有被執行。
-- [ ] `protocolVersion` 是 2 的轉接請求：stdout 只有一行 `validation` 錯誤，訊息含 `protocolVersion`。
-- [ ] 假 CLI 模擬額度用完、未登入、輸入太長、其他失敗時，stdout 的錯誤種類依序是 `throttling`、`accessDenied`、`validation`（訊息含 `Input is too long for requested model.`）、`modelError`。
-- [ ] 找不到 CLI 執行檔時，stdout 的錯誤種類是 `unavailable`。
-- [ ] 假的 `codex app-server` 送出一則 `codexErrorInfo` 是 `{"responseStreamDisconnected": {"httpStatusCode": 401}}`、`willRetry` 是 true 的 `error` 通知後卡住不動：轉接器在 1 秒內印出 `accessDenied`，假 CLI 已經結束。
-- [ ] 系統提示有交給 CLI：假 CLI 收到的 Claude Code 系統提示檔、Codex 開 thread 時的 `baseInstructions`，內容與 Converse body 的 `system` 相同。
-- [ ] 假的 `codex app-server` 收到的啟動參數裡，`CODEX_HOME/config.toml` 列出的每一個 MCP 伺服器都有對應的 `enabled=false`；`config.toml` 解析失敗時 stdout 是 `internal` 錯誤，假 CLI 沒有被執行。
-- [ ] 真的 Codex：`config.toml` 設一個啟動時會寫標記檔的 MCP 伺服器，經轉接器跑完一個請求後，標記檔不存在，而且 `config.toml` 的內容沒有被改動。
-- [ ] 送出 SIGTERM 後 2 秒內，轉接器、假 CLI 與假 CLI 開的子程序都已經結束。
-- [ ] 環境裡有 `ANTHROPIC_API_KEY` 與 `OPENAI_API_KEY` 時，假 CLI 收到的環境沒有這兩個變數。
-- [ ] 假 CLI 印出自己的參數，裡面不含訊息的文字。
-- [ ] Converse body 含一段特殊字串時，轉接器自己寫的 stderr 不含這段字串，有沒有 `--debug` 都一樣。
-- [ ] 真的 CLI：Floci（`cli` 後端合併前用 floci-io/floci#10593 的分支）以原生模式啟動、`cli` 後端指向這支程式，`claude` 與 `codex` 各跑一次。boto3 `converse` 回 200 且 `output.message.content[0].text` 不是空的；`converse_stream` 收到至少一個 `contentBlockDelta` 與一個 `messageStop`。驗收紀錄寫下兩支 CLI 的版本。
-- [ ] 真的 CLI 多輪：第一輪請模型記住一個數字，第二輪問那個數字，回答包含它。
+- [x] `make check` 全過，整體覆蓋率至少 85%（不含 `cmd/`）。
+- [x] 協定測試對 `claude` 與 `codex` 兩個轉接器都跑過，涵蓋純文字、多輪、系統提示、串流、每一種錯誤與 SIGTERM，全部通過。
+- [x] 帶 `toolConfig` 的轉接請求：stdout 只有一行 `validation` 錯誤，結束碼非 0，假 CLI 沒有被執行。
+- [x] `protocolVersion` 是 2 的轉接請求：stdout 只有一行 `validation` 錯誤，訊息含 `protocolVersion`。
+- [x] 假 CLI 模擬額度用完、未登入、輸入太長、其他失敗時，stdout 的錯誤種類依序是 `throttling`、`accessDenied`、`validation`（訊息含 `Input is too long for requested model.`）、`modelError`。
+- [x] 找不到 CLI 執行檔時，stdout 的錯誤種類是 `unavailable`。
+- [x] 假的 `codex app-server` 送出一則 `codexErrorInfo` 是 `{"responseStreamDisconnected": {"httpStatusCode": 401}}`、`willRetry` 是 true 的 `error` 通知後卡住不動：轉接器在 1 秒內印出 `accessDenied`，假 CLI 已經結束。
+- [x] 系統提示有交給 CLI：假 CLI 收到的 Claude Code 系統提示檔、Codex 開 thread 時的 `baseInstructions`，內容與 Converse body 的 `system` 相同。
+- [x] 假的 `codex app-server` 收到的啟動參數裡，`CODEX_HOME/config.toml` 列出的每一個 MCP 伺服器都有對應的 `enabled=false`；`config.toml` 解析失敗時 stdout 是 `internal` 錯誤，假 CLI 沒有被執行。
+- [x] 真的 Codex：`config.toml` 設一個啟動時會寫標記檔的 MCP 伺服器，經轉接器跑完一個請求後，標記檔不存在，而且 `config.toml` 的內容沒有被改動。
+- [x] 送出 SIGTERM 後 2 秒內，轉接器、假 CLI 與假 CLI 開的子程序都已經結束。
+- [x] 環境裡有 `ANTHROPIC_API_KEY` 與 `OPENAI_API_KEY` 時，假 CLI 收到的環境沒有這兩個變數。
+- [x] 假 CLI 印出自己的參數，裡面不含訊息的文字。
+- [x] Converse body 含一段特殊字串時，轉接器自己寫的 stderr 不含這段字串，有沒有 `--debug` 都一樣。
+- [x] 真的 CLI：Floci（`cli` 後端合併前用 floci-io/floci#10593 的分支）以原生模式啟動、`cli` 後端指向這支程式，`claude` 與 `codex` 各跑一次。boto3 `converse` 回 200 且 `output.message.content[0].text` 不是空的；`converse_stream` 收到至少一個 `contentBlockDelta` 與一個 `messageStop`。驗收紀錄寫下兩支 CLI 的版本。
+- [x] 真的 CLI 多輪：第一輪請模型記住一個數字，第二輪問那個數字，回答包含它。
 - [ ] GitHub Release 有 macOS 與 Linux、amd64 與 arm64 共四個執行檔，以及 checksum 檔。在沒有安裝 Go 與 Python 的 macOS 上，下載後可以直接執行 `agent-cli-adapters --version`。
+
+實作進度（2026-12-09）：除了 GitHub Release 那一條，其他都已完成。release workflow 已經改好，GoReleaser 在本機用 `--snapshot` 建置過；這個 repo 的 GitHub Actions 因為帳號付款問題無法啟動，第一次真的發版時再驗。真的 CLI 的驗收用 Claude Code 2.1.337、codex-cli 0.170.0，Floci 用 floci-io/floci#10593 的 `45085fa94`。
 
 ## 6. 開放問題
 - 無，以下兩點已經實測定案。
