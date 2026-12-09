@@ -86,4 +86,4 @@ status: "草稿"
 - [ ] GitHub Release 有 macOS 與 Linux、amd64 與 arm64 共四個執行檔，以及 checksum 檔。在沒有安裝 Go 與 Python 的 macOS 上，下載後可以直接執行 `agent-cli-adapters --version`。
 
 ## 6. 開放問題
-- `-c mcp_servers.<name>.enabled=false` 能不能讓 `codex app-server` 不啟動那個 MCP 伺服器，還沒實測（`app-server` 沒有 `codex exec` 的 `--ignore-user-config`）。寫 spec 前用真的 Codex 驗證；無效的話，改成轉接器預設用專用的 `CODEX_HOME`，使用者在裡面另外登入一次。
+- 無。`-c mcp_servers.<name>.enabled=false` 已經用 codex-cli 0.170.0 實測：不關的話，MCP 伺服器在開 thread 時就會啟動；加上之後不會啟動。`app-server` 沒有 `codex exec` 的 `--ignore-user-config`，所以用這個做法。Codex 升版後，用上面真的 Codex 那條驗收重新確認。
