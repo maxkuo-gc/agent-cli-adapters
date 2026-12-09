@@ -9,9 +9,63 @@ agent-cli-adapters claude   # Claude Code CLI
 agent-cli-adapters codex    # Codex CLI
 ```
 
-[Floci](https://github.com/floci-io/floci)（本機的 AWS 模擬器）的 Bedrock Runtime `cli` 後端，每個請求執行這支程式一次：從 stdin 交出請求，從 stdout 讀回 ConverseStream 事件。用 boto3 這類 SDK 呼叫 Bedrock 的程式，把 endpoint 指到 Floci，就能用你已經登入的 Claude 或 ChatGPT 訂閱回答。協定以 Floci 的 `docs/services/bedrock-runtime.md`〈CLI Backend〉為準。
+[Floci](https://github.com/floci-io/floci)（本機的 AWS 模擬器）的 Bedrock Runtime `cli` 後端，每個請求執行這支程式一次：從 stdin 交出請求，從 stdout 讀回 ConverseStream 事件。用 boto3 這類 SDK 呼叫 Bedrock 的程式，把 endpoint 指到 Floci，就能用你已經登入的 Claude 或 ChatGPT 訂閱回答。協定以 Floci 的 Bedrock Runtime 文件〈CLI Backend〉為準（還在 [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593) 審查中）。
 
-**狀態：設計中，還沒有可以用的版本。** 第一版的需求見 [`docs/PRD/`](./docs/PRD/)。
+**狀態：還沒發版。** 第一版回答純文字對話（系統提示、多輪歷史、串流）。帶工具、圖片、文件、結構化輸出或延伸思考的請求會回 `ValidationException`。
+
+## 安裝
+
+支援 macOS 與 Linux 的 amd64、arm64。用 `curl` 或 `gh release download` 從 [Releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases) 下載你的平台的壓縮檔，把執行檔放進 `PATH`：
+
+```bash
+tar -xzf agent-cli-adapters_<版本號>_darwin_arm64.tar.gz agent-cli-adapters
+install -m 0755 agent-cli-adapters /usr/local/bin/
+agent-cli-adapters --version
+```
+
+用瀏覽器下載的執行檔，macOS 第一次執行時會擋下來。改用 `curl` 下載，或執行 `xattr -d com.apple.quarantine agent-cli-adapters`。
+
+驗收過的版本：Claude Code 2.1.337、codex-cli 0.170.0（[驗收步驟](./docs/runbook/runbook-acceptance.md)）。
+
+同一台電腦上還要裝好並登入 CLI 本身：[Claude Code](https://docs.anthropic.com/en/docs/claude-code)（`claude auth login`）或 [Codex CLI](https://github.com/openai/codex)（`codex login`）。
+
+## 搭配 Floci
+
+在自己的電腦上執行 Floci（原生執行檔、JAR 或開發模式都可以；指令在 Floci 所在的地方執行），設定：
+
+```bash
+export FLOCI_SERVICES_BEDROCK_RUNTIME_BACKEND=cli
+export FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_COMMAND=/usr/local/bin/agent-cli-adapters
+export FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS=claude        # 或 codex
+```
+
+Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-home`。SDK 的讀取逾時要設得比 Floci 的請求逾時（預設 300 秒）長；boto3 預設 60 秒就放棄並重試。
+
+型號 ID 會換算成 CLI 的型號名稱：
+
+| 子指令 | 型號 ID | CLI 型號 |
+|---|---|---|
+| `claude` | `us.anthropic.claude-sonnet-4-5-20250929-v1:0`（Bedrock 的寫法，可帶任何跨區前綴或寫成 ARN） | `claude-sonnet-4-5-20250929` |
+| `claude` | `claude-sonnet-5-5` | `claude-sonnet-5-5` |
+| `codex` | `openai.gpt-6-sol`（這個專案的約定，Bedrock 上沒有 Codex 的型號 ID） | `gpt-6-sol` |
+
+其他型號 ID 一律拒絕。不管型號 ID 是什麼都要用同一個型號回答時，加 `--model <名稱>`，也接受 `sonnet` 這類別名。
+
+| 參數 | 子指令 | 意思 |
+|---|---|---|
+| `--model` | 兩個 | 每個請求都用這個 CLI 型號 |
+| `--claude-path`、`--codex-path` | 各自 | CLI 執行檔的路徑，預設在 `PATH` 找 |
+| `--claude-config-dir` | `claude` | 絕對路徑，設成 `CLAUDE_CONFIG_DIR` |
+| `--codex-home` | `codex` | 絕對路徑，設成 `CODEX_HOME`，預設 `$HOME/.codex` |
+| `--debug` | 兩個 | log 降到 debug，並把 CLI 的 stderr 轉到 stderr |
+
+轉接器關掉了哪些東西：
+
+- Claude Code 執行時沒有工具，不讀設定檔，不載入 MCP 伺服器與 plugin，也不保存對話。
+- Codex 執行時用唯讀 sandbox，沒有 shell 與其他工具，thread 不保存。轉接器會讀你的 `config.toml`，但不會寫入，並關掉裡面每一個 MCP 伺服器；讀不到或解析不了就不執行。
+- 兩支 CLI 都收不到 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`，也收不到 `PATH`、`HOME`、`USER`、`LOGNAME`、`LANG`、`LC_*`、`TMPDIR`、`TZ` 以外的變數，所以用的是你的訂閱登入。
+
+錯誤會以 Bedrock 的錯誤回傳：沒有登入是 `AccessDeniedException`，額度用完是 `ThrottlingException`，型號不存在或輸入太長是 `ValidationException`，CLI 沒有安裝是 `ServiceUnavailableException`。
 
 ## 使用範圍
 
@@ -41,7 +95,8 @@ make check     # 提交前跑，CI 跑同一組
 ├── go.mod                    # Go 版本、依賴與工具（staticcheck）
 ├── .rulesync/                # AI 規則與 skill 唯一的來源
 ├── .githooks/pre-commit      # 文件治理（make install 會啟用）
-├── .github/workflows/        # ci.yml：PR 與合併後的檢查；release.yml：手動打 tag
+├── .github/workflows/        # ci.yml：PR 與合併後的檢查；release.yml：手動發版、附執行檔
+├── .goreleaser.yaml          # macOS 與 Linux 的發版壓縮檔
 ├── docs/
 │   ├── PRD/                  # 需求：這次要做什麼、怎樣算完成
 │   ├── spec/                 # 現況：系統現在怎麼運作

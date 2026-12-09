@@ -1,0 +1,56 @@
+// Tests for Writer: one line per event, nothing after an error event, and
+// nothing after a failed write. The JSON shape of each event is checked by
+// the conformance suite.
+package protocol
+
+import (
+	"bytes"
+	"errors"
+	"testing"
+)
+
+func TestWriterStopsAfterError(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter(&buf)
+	if err := w.TextDelta("a <b> & c"); err != nil {
+		t.Fatal(err)
+	}
+	e := Errorf(KindThrottling, "limit %d", 1)
+	if got := w.Fail(e); got != e {
+		t.Errorf("Fail() = %v, want the same error", got)
+	}
+	_ = w.Fail(Errorf(KindInternal, "second"))
+	if err := w.MessageStop(); err != nil {
+		t.Errorf("MessageStop() after Fail = %v, want nil", err)
+	}
+	want := `{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"a <b> & c"}}}
+{"error":{"kind":"throttling","message":"limit 1"}}
+`
+	if buf.String() != want {
+		t.Errorf("output =\n%s\nwant\n%s", buf.String(), want)
+	}
+	if !w.Failed() || e.Error() != "throttling: limit 1" {
+		t.Errorf("Failed() = %v, Error() = %q", w.Failed(), e.Error())
+	}
+}
+
+type brokenWriter struct{ writes int }
+
+func (b *brokenWriter) Write(p []byte) (int, error) {
+	b.writes++
+	return 0, errors.New("broken pipe")
+}
+
+func TestWriterRemembersWriteFailure(t *testing.T) {
+	b := &brokenWriter{}
+	w := NewWriter(b)
+	if err := w.Metadata(1, 2); !errors.Is(err, ErrOutputClosed) {
+		t.Fatalf("Metadata() error = %v, want ErrOutputClosed", err)
+	}
+	if err := w.TextDelta("x"); !errors.Is(err, ErrOutputClosed) || b.writes != 1 {
+		t.Errorf("second write: error %v after %d writes, want ErrOutputClosed after 1", err, b.writes)
+	}
+	if !errors.Is(w.Err(), ErrOutputClosed) {
+		t.Errorf("Err() = %v", w.Err())
+	}
+}

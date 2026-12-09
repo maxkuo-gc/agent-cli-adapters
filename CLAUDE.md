@@ -71,7 +71,7 @@
 | 進行中的需求 | `docs/PRD/` |
 | 系統現況規格 | `docs/spec/` |
 | 架構決策 | `docs/adr/` |
-| 操作步驟（發版、stacked PR） | `docs/runbook/` |
+| 操作步驟（真的 CLI 驗收、發版、stacked PR） | `docs/runbook/` |
 | 角色指南 | `docs/guide/` |
 | 調查與量測報告 | `docs/reports/` |
 | 協作慣例（溝通、執行、授權邊界） | `.rulesync/rules/working-agreements.md`（產生 `.claude/rules/working-agreements.md`） |

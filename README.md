@@ -9,9 +9,63 @@ agent-cli-adapters claude   # Claude Code CLI
 agent-cli-adapters codex    # Codex CLI
 ```
 
-The Bedrock Runtime `cli` backend of [Floci](https://github.com/floci-io/floci), a local AWS emulator, runs this binary once per request: it writes the request to standard input and reads ConverseStream events from standard output. Point a program that calls Bedrock through an SDK such as boto3 at Floci, and it is answered with the Claude or ChatGPT plan you are already signed in to. The protocol is defined by Floci in `docs/services/bedrock-runtime.md` (CLI Backend).
+The Bedrock Runtime `cli` backend of [Floci](https://github.com/floci-io/floci), a local AWS emulator, runs this binary once per request: it writes the request to standard input and reads ConverseStream events from standard output. Point a program that calls Bedrock through an SDK such as boto3 at Floci, and it is answered with the Claude or ChatGPT plan you are already signed in to. The protocol is defined by Floci in the CLI Backend section of its Bedrock Runtime documentation (in review in [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593)).
 
-**Status: in design, nothing usable yet.** The requirements for the first version are in [`docs/PRD/`](./docs/PRD/).
+**Status: not released yet.** The first version answers text conversations (system prompt, history, streaming). Tools, images, documents, structured output and extended thinking are rejected with a `ValidationException`.
+
+## Install
+
+macOS and Linux, amd64 and arm64. Download the archive for your platform from the [releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases) with `curl` or `gh release download`, and put the binary on your `PATH`:
+
+```bash
+tar -xzf agent-cli-adapters_<version>_darwin_arm64.tar.gz agent-cli-adapters
+install -m 0755 agent-cli-adapters /usr/local/bin/
+agent-cli-adapters --version
+```
+
+macOS blocks a binary downloaded with a browser the first time it runs. Download it with `curl` instead, or run `xattr -d com.apple.quarantine agent-cli-adapters`.
+
+Checked against Claude Code 2.1.337 and codex-cli 0.170.0 ([acceptance steps](./docs/runbook/runbook-acceptance.md)).
+
+You also need the CLI itself, installed and signed in on the same machine: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude auth login`) or the [Codex CLI](https://github.com/openai/codex) (`codex login`).
+
+## Use with Floci
+
+Run Floci on your machine (native binary, JAR or dev mode; the command runs where Floci runs) with:
+
+```bash
+export FLOCI_SERVICES_BEDROCK_RUNTIME_BACKEND=cli
+export FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_COMMAND=/usr/local/bin/agent-cli-adapters
+export FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS=claude        # or: codex
+```
+
+Floci splits `CLI_ARGS` on commas, for example `codex,--codex-home,/path/to/codex-home`. Raise your SDK's read timeout above Floci's request timeout (300 seconds by default); boto3 gives up after 60 seconds and retries.
+
+Model IDs are mapped to the CLI's model names:
+
+| Subcommand | Model ID | CLI model |
+|---|---|---|
+| `claude` | `us.anthropic.claude-sonnet-4-5-20250929-v1:0` (Bedrock form, any cross-region prefix or ARN) | `claude-sonnet-4-5-20250929` |
+| `claude` | `claude-sonnet-5-5` | `claude-sonnet-5-5` |
+| `codex` | `openai.gpt-6-sol` (this project's convention; Bedrock has no Codex model IDs) | `gpt-6-sol` |
+
+Any other model ID is rejected. To answer every request with one model whatever the ID, add `--model <name>`, which also accepts aliases such as `sonnet`.
+
+| Flag | Subcommand | Meaning |
+|---|---|---|
+| `--model` | both | CLI model for every request |
+| `--claude-path`, `--codex-path` | one each | the CLI's executable; default: found on `PATH` |
+| `--claude-config-dir` | `claude` | absolute path, set as `CLAUDE_CONFIG_DIR` |
+| `--codex-home` | `codex` | absolute path, set as `CODEX_HOME`; default `$HOME/.codex` |
+| `--debug` | both | log at debug level and copy the CLI's stderr to stderr |
+
+What the adapters turn off:
+
+- Claude Code runs with no tools, no settings files, no MCP servers or plugins, and no saved session.
+- Codex runs with a read-only sandbox, no shell or other tools, and an ephemeral thread. The adapter reads your `config.toml`, never writes it, and turns off every MCP server in it. If it cannot read or parse the file it refuses to run.
+- Neither CLI receives `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or any variable outside `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TMPDIR` and `TZ`, so they use your subscription sign-in.
+
+Errors come back as Bedrock errors: not signed in is `AccessDeniedException`, a reached usage limit is `ThrottlingException`, an unknown model or an input that is too long is `ValidationException`, and a CLI that is not installed is `ServiceUnavailableException`.
 
 ## Scope
 
@@ -41,7 +95,8 @@ make check     # run before committing; CI runs the same set
 ├── go.mod                    # Go version, dependencies and tools (staticcheck)
 ├── .rulesync/                # the single source of AI rules and skills
 ├── .githooks/pre-commit      # document governance (enabled by make install)
-├── .github/workflows/        # ci.yml: checks on PRs and after merge; release.yml: manual tag
+├── .github/workflows/        # ci.yml: checks on PRs and after merge; release.yml: manual release with binaries
+├── .goreleaser.yaml          # release archives for macOS and Linux
 ├── docs/
 │   ├── PRD/                  # requirements: what a change does and when it is done
 │   ├── spec/                 # how the system works now
