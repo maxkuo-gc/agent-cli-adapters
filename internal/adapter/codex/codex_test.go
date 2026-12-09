@@ -43,7 +43,7 @@ func rpcRequests(t *testing.T, home string) map[string]json.RawMessage {
 	for lines.Scan() {
 		var msg struct {
 			Method string          `json:"method"`
-			ID     *int64          `json:"id"`
+			ID     json.RawMessage `json:"id"`
 			Params json.RawMessage `json:"params"`
 		}
 		if err := json.Unmarshal(lines.Bytes(), &msg); err != nil {
@@ -90,8 +90,9 @@ func TestConformance(t *testing.T) {
 			conformance.OtherError:        fake(t, "other-error"),
 			conformance.Hang:              fake(t, "hang"),
 		},
-		Usage:    [2]int{20, 4},
-		Received: received,
+		Usage:     [2]int{20, 4},
+		ExtraArgs: []string{"--codex-home", t.TempDir()},
+		Received:  received,
 	})
 }
 
@@ -114,8 +115,16 @@ func TestCLIModel(t *testing.T) {
 	}
 }
 
+// run runs a fake with HOME set to home, or to a fresh directory with an
+// empty .codex in it.
 func run(t *testing.T, fakeName string, home string, extra ...string) conformance.Result {
 	t.Helper()
+	if home == "" {
+		home = t.TempDir()
+		if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return conformance.Exec(t, conformance.Invocation{
 		Args:  append([]string{"codex", "--codex-path", fake(t, fakeName)}, extra...),
 		Stdin: conformance.Call(modelID, conformance.UserText("", "Hi.")),
@@ -213,6 +222,20 @@ func TestCodexHomeFlag(t *testing.T) {
 	}
 }
 
+func TestMissingCodexHomeIsSignedOut(t *testing.T) {
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  []string{"codex", "--codex-path", fake(t, "answer")},
+		Stdin: conformance.Call(modelID, conformance.UserText("", "Hi.")),
+	})
+	want := `{"error":{"kind":"accessDenied","message":"Codex CLI is not signed in on this machine. Run \"codex login\" and try again."}}`
+	if strings.TrimSpace(r.Stdout) != want {
+		t.Errorf("stdout = %s, want %s", r.Stdout, want)
+	}
+	if _, err := os.Stat(filepath.Join(r.Home, "argv")); err == nil {
+		t.Error("the fake CLI was started")
+	}
+}
+
 func TestSignedOutStopsAtTheFirst401(t *testing.T) {
 	start := time.Now()
 	r := run(t, "signed-out", "")
@@ -227,7 +250,7 @@ func TestSignedOutStopsAtTheFirst401(t *testing.T) {
 
 func TestJSONRPCExchange(t *testing.T) {
 	r := conformance.Exec(t, conformance.Invocation{
-		Args:  []string{"codex", "--codex-path", fake(t, "answer")},
+		Args:  []string{"codex", "--codex-path", fake(t, "answer"), "--codex-home", t.TempDir()},
 		Stdin: conformance.Call(modelID, conformance.UserText("Be brief.", "Hi.")),
 	})
 	if r.Code != 0 {
@@ -278,6 +301,12 @@ func TestTurnBehaviors(t *testing.T) {
 		{"other-error", `"Codex CLI failed: it reported responseTooManyFailedAttempts."`, 1},
 		{"unknown-model", `"Codex CLI cannot use model gpt-6-sol (from model ID openai.gpt-6-sol)."`, 1},
 		{"usage-limit", `"The Codex CLI usage limit is reached. It resets at 2026-01-01T00:00:00Z."`, 1},
+		{"turn-failed-429", `"The Codex CLI usage limit is reached."`, 1},
+		{"interrupted", `"Codex CLI failed: it reported interrupted."`, 1},
+		{"text-then-failure", `"Hel"}}}` + "\n" + `{"error":{"kind":"throttling"`, 1},
+		{"string-id-request", `{"messageStop":{"stopReason":"end_turn"}}`, 0},
+		{"unknown-response", `{"messageStop":{"stopReason":"end_turn"}}`, 0},
+		{"unauthorized", `"kind":"accessDenied"`, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.fake, func(t *testing.T) {
@@ -287,6 +316,28 @@ func TestTurnBehaviors(t *testing.T) {
 			}
 			conformance.AssertStopped(t, r.Home)
 		})
+	}
+}
+
+func TestToolsAndWaitingFeaturesAreTurnedOff(t *testing.T) {
+	r := run(t, "answer", "")
+	argv := readFile(t, filepath.Join(r.Home, "argv"))
+	// Without these the model can call tools nobody answers and the turn hangs.
+	for _, want := range []string{
+		"--disable\ngoals\n", "--disable\nshell_tool\n", "--disable\nmulti_agent\n",
+		"tools.experimental_request_user_input.enabled=false\n", `web_search="disabled"` + "\n",
+		"project_doc_max_bytes=0\n", `history.persistence="none"` + "\n",
+	} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("argv lacks %q:\n%s", want, argv)
+		}
+	}
+}
+
+func TestStringIDRequestIsAnsweredWithTheSameID(t *testing.T) {
+	r := run(t, "string-id-request", "")
+	if got := string(rpcRequests(t, r.Home)["response"]); got != `{"id":"req-1","error":{"code":-32601,"message":"not supported"}}` {
+		t.Errorf("response = %s", got)
 	}
 }
 
