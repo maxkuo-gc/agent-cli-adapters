@@ -1,5 +1,5 @@
 ---
-status: "已確認"
+status: "部分已實作"
 ---
 
 # PRD: 在容器裡跑 Floci 與轉接器
@@ -43,14 +43,16 @@ status: "已確認"
 - 程式：不改
 
 ## 5. 驗收條件
-- [ ] 在 macOS（Apple 晶片）上用 Podman、在 Windows 的 WSL2（x86_64）上用 Docker Desktop 各 build 成功；兩邊都在容器裡以 uid 1001 執行 `agent-cli-adapters --version`、`claude --version`、`codex --version`，都印出版本。
-- [ ] image 的檔案系統與每一層都沒有 `.credentials.json`、`auth.json` 或任何 token。
-- [ ] 容器啟動、CLI 還沒登入時，`scripts/acceptance/floci-converse.py` 收到 `AccessDeniedException`，訊息含 `claude auth login`（Codex 是 `codex login`）與 volume 裡的設定資料夾。
+- [x] 在 macOS（Apple 晶片）上用 Podman、在 Windows 的 WSL2（x86_64）上用 Docker Desktop 各 build 成功；兩邊都在容器裡以 uid 1001 執行 `agent-cli-adapters --version`、`claude --version`、`codex --version`，都印出版本。
+- [x] image 的檔案系統與每一層都沒有 `.credentials.json`、`auth.json` 或任何 token。
+- [x] 容器啟動、CLI 還沒登入時，`scripts/acceptance/floci-converse.py` 收到 `AccessDeniedException`，訊息含 `claude auth login`（Codex 是 `codex login`）與 volume 裡的設定資料夾。
 - [ ] 照指南在容器裡登入兩支 CLI 之後，`scripts/acceptance/floci-converse.py` 對 `claude` 與 `codex` 各跑一次，三項都通過。至少在一個平台完整跑過；另一個平台至少跑過 build、未登入的 `AccessDeniedException` 與 `claude` 的一次成功呼叫。
-- [ ] 刪掉容器、用同一個 volume 重建後，不再登入，`floci-converse.py` 對 `claude` 仍然通過。
-- [ ] 主機的 `~/.claude` 與 `~/.codex` 在整個驗收前後內容不變。
-- [ ] 一個請求進行中把 Floci 的請求逾時設成很短（例如 2 秒）讓它逾時，逾時後 5 秒內容器裡沒有 `claude` 程序。
+- [x] 刪掉容器、用同一個 volume 重建後，不再登入，`floci-converse.py` 對 `claude` 仍然通過。
+- [x] 主機的 `~/.claude` 與 `~/.codex` 在整個驗收前後內容不變。
+- [x] 一個請求進行中把 Floci 的請求逾時設成很短（例如 2 秒）讓它逾時，逾時後 5 秒內容器裡沒有 `claude` 程序。
 - [ ] 指南從 build 到第一次成功呼叫的每一個指令，都照著執行過一次。
+
+實作進度（2026-12-10）：macOS（Apple 晶片）的 Podman 上，兩支 CLI 的整條路都驗過：在容器裡登入（Claude Code 貼授權碼、Codex 用 `--device-auth`）、經過 Floci 的 `floci-converse.py` 對 `claude` 與 `codex` 三項都通過、重建容器不用重登、2 秒逾時後沒有殘留程序、指南第 5 節的範例原樣執行成功；要 Codex 執行指令時，turn 裡沒有任何執行指令的項目，回答文字、沒有卡住。WSL2 的 Docker Desktop（x86_64）上驗到 build、image 內容、volume 擁有者與沒登入的 `AccessDeniedException`。主機的 `~/.claude`、`~/.codex` 用容器的掛載確認：只掛了登入用的 named volume 與 Floci 的資料 volume。還沒做：Docker Desktop 上登入後的一次成功呼叫（提出者決定先跳過，桌機的 image 與 volume 留著），以及指南第 6 節的移除指令。
 
 ## 6. 開放問題
 - 無。驗收平台已經定案：macOS 的 Podman（arm64）與 Windows WSL2 的 Docker Desktop（amd64）。
