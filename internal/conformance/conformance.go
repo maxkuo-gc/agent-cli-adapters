@@ -125,6 +125,9 @@ type Invocation struct {
 	Environ []string
 	// Home is the HOME the CLI sees; a fresh directory when empty.
 	Home string
+	// RealEnvironment passes this process's own environment, for acceptance
+	// tests against real, signed-in CLIs. Home and Environ are then ignored.
+	RealEnvironment bool
 }
 
 // Exec runs the command in-process with HOME and the temporary directory
@@ -149,6 +152,9 @@ func Exec(t *testing.T, inv Invocation) Result {
 		defer cancel()
 	}
 	env := append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + tmp}, inv.Environ...)
+	if inv.RealEnvironment {
+		env = os.Environ()
+	}
 	code := cli.Main(ctx, cli.Env{
 		Version: "test",
 		Args:    inv.Args,
