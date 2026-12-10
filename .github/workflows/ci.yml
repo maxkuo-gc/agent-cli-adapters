@@ -1,8 +1,8 @@
 name: CI
 
-# PR 只跑碰到的部分；push 到 dev／main（也就是合併之後）全部重跑一次。
-# PR 上的 CI 跑在舊的 base 上，兩支各自綠的 PR 合在一起仍可能壞，只有合併後這次看得到。
-# pull_request 不限 base：stacked PR 中間那幾支的 base 是別的功能分支，也要有 CI。
+# A PR runs only the parts it touches; a push to dev or main (that is, after a merge) runs everything.
+# CI on a PR runs on the old base, so two PRs that pass alone can still break together; only the run after the merge shows it.
+# pull_request has no base filter: the middle PRs of a stack target other feature branches and need CI too.
 on:
   pull_request:
   push:
@@ -36,8 +36,8 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
-          # 每組都含 ci.yml 與 Makefile：只改檢查方式本身的 PR 也要跑一次被改的檢查，
-          # 否則那幾個 job 會全部 skip，而 CI 顯示通過。
+          # Every group includes ci.yml and the Makefile: a PR that only changes how the checks run must still
+          # run them, or those jobs are all skipped and CI shows a pass.
           filters: |
             go:
               - 'cmd/**'
@@ -73,7 +73,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Go 版本讀 go.mod，CI 與本機用同一個版本。staticcheck 鎖在 go.mod 的 tool，不另外安裝。
+      # The Go version comes from go.mod, so CI and local builds match. staticcheck is pinned by the tool directive in go.mod.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -91,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # 檔名鎖要比對整段歷史
+          fetch-depth: 0 # the filename lock compares the whole history
       - name: make docs-check
         env:
           EVENT: ${{ github.event_name }}
@@ -135,21 +135,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: make hygiene-check
 
-  # branch protection 只要求這一個 check。被 path filter 跳過的 job 算通過，
-  # 失敗或取消才擋。新增 job 時記得加進 needs。
+  # Branch protection requires only this check. A job the path filter skipped counts as passed;
+  # only a failure or cancellation blocks. Add every new job to needs.
   ci-ok:
     if: always()
     needs: [changes, go, docs, agent-config, shell, hygiene]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: 彙總
+      - name: Summarize
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "job 結果：$RESULTS"
+          echo "job results: $RESULTS"
           for r in $RESULTS; do
             case "$r" in
-              failure|cancelled) echo "有 job 沒過。"; exit 1 ;;
+              failure|cancelled) echo "A job did not pass."; exit 1 ;;
             esac
           done
