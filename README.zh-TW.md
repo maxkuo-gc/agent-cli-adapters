@@ -69,7 +69,7 @@ Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-hom
 
 ## 用容器跑
 
-`docker/Dockerfile` 會 build 出一個 image，裡面有 Floci、轉接器、Claude Code 與 Codex CLI，給你在自己的電腦上用 Docker Desktop 或 Podman 跑。image 要自己 build（以 Floci 的 JVM image 為底），兩支 CLI 在容器裡各登入一次，登入資料留在 named volume：
+`docker/Dockerfile` 會 build 出一個 image，裡面有 Floci、轉接器、Claude Code 與 Codex CLI，給你在自己的電腦上用 Docker 或 Podman 跑。image 要自己 build（以 Floci 的 JVM image 為底），兩支 CLI 在容器裡各登入一次，登入資料留在 named volume：
 
 ```bash
 docker build -f docker/Dockerfile --build-arg FLOCI_IMAGE=floci-cli-backend -t floci-cli .

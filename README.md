@@ -69,7 +69,7 @@ Errors come back as Bedrock errors: not signed in is `AccessDeniedException`, a 
 
 ## Run in a container
 
-`docker/Dockerfile` builds one image with Floci, the adapter, Claude Code and the Codex CLI, for Docker Desktop or Podman on your own machine. You build it yourself on top of a Floci JVM image, sign in to each CLI once inside the container, and the sign-in stays in a named volume:
+`docker/Dockerfile` builds one image with Floci, the adapter, Claude Code and the Codex CLI, for Docker or Podman on your own machine. You build it yourself on top of a Floci JVM image, sign in to each CLI once inside the container, and the sign-in stays in a named volume:
 
 ```bash
 docker build -f docker/Dockerfile --build-arg FLOCI_IMAGE=floci-cli-backend -t floci-cli .
