@@ -108,7 +108,7 @@ make acceptance
 
 ## 4. 在容器裡跑一次
 
-改了 `docker/Dockerfile`、換了 CLI 的版本，或 Floci 的 image 有變時做這一節。平台各跑一次：macOS（Apple 晶片）用 Podman、x86_64 用 Docker Desktop，指令把 `docker` 換成 `podman` 即可，只有 `FLOCI_IMAGE` 這個 build 引數在 Podman 上要寫成 `localhost/floci-cli-backend`。
+改了 `docker/Dockerfile`、換了 CLI 的版本，或 Floci 的 image 有變時做這一節。平台各跑一次：macOS（Apple 晶片）用 Podman、x86_64 用 Docker Desktop 或 Linux 的 Docker Engine，指令把 `docker` 換成 `podman` 即可，只有 `FLOCI_IMAGE` 這個 build 引數在 Podman 上要寫成 `localhost/floci-cli-backend`。
 
 1. 照 [`../guide/guide-container.md`](../guide/guide-container.md) 第 1、2 節 build 兩個 image，第 2 節的三行版本都要印得出來。
 

@@ -1,5 +1,9 @@
 # agent-cli-adapters
 
+[![Release](https://img.shields.io/github/v/release/maxkuo-gc/agent-cli-adapters)](https://github.com/maxkuo-gc/agent-cli-adapters/releases/latest)
+[![License](https://img.shields.io/github/license/maxkuo-gc/agent-cli-adapters)](./LICENSE)
+[![Go](https://img.shields.io/github/go-mod/go-version/maxkuo-gc/agent-cli-adapters)](./go.mod)
+
 English | [繁體中文](./README.zh-TW.md)
 
 Adapters that let coding-agent CLIs answer Amazon Bedrock Converse requests. One Go binary, one subcommand per CLI:
@@ -69,7 +73,7 @@ Errors come back as Bedrock errors: not signed in is `AccessDeniedException`, a 
 
 ## Run in a container
 
-`docker/Dockerfile` builds one image with Floci, the adapter, Claude Code and the Codex CLI, for Docker Desktop or Podman on your own machine. You build it yourself on top of a Floci JVM image, sign in to each CLI once inside the container, and the sign-in stays in a named volume:
+`docker/Dockerfile` builds one image with Floci, the adapter, Claude Code and the Codex CLI, for Docker or Podman on your own machine. You build it yourself on top of a Floci JVM image, sign in to each CLI once inside the container, and the sign-in stays in a named volume:
 
 ```bash
 docker build -f docker/Dockerfile --build-arg FLOCI_IMAGE=floci-cli-backend -t floci-cli .
