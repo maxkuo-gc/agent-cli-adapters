@@ -78,7 +78,7 @@ docker run -d --name floci -p 127.0.0.1:4566:4566 -v floci-cli-logins:/app/cli-l
 docker exec -it -u 1001 floci claude auth login
 ```
 
-怎麼 build Floci 的 image、用 Codex、用 Podman 與常見問題，見 [`docs/guide/guide-container.md`](./docs/guide/guide-container.md)。
+build Floci 自己的 image 需要的記憶體比 Podman 預設的 VM 多（約 5.8 GiB 會出現 `OutOfMemoryError`），解法在指南裡。怎麼 build Floci 的 image、用 Codex、用 Podman 與常見問題，見 [`docs/guide/guide-container.md`](./docs/guide/guide-container.md)。
 
 ## 使用範圍
 
