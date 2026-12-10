@@ -140,7 +140,15 @@ make acceptance
 
 6. `docker rm -f floci`，用同一個 volume 重新啟動，不登入直接跑第 3 步：三行都是 `ok`。
 
-7. 逾時：用 `-e FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_REQUEST_TIMEOUT_SECONDS=2` 啟動，跑第 3 步會收到 `ModelTimeoutException`。5 秒後 `docker exec floci sh -c 'ps -eo comm | grep -c -E "^(claude|codex)$"'` 印出 `0`。
+7. 逾時：用 `-e FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_REQUEST_TIMEOUT_SECONDS=2` 重建容器，加 `--expect-timeout` 跑驗收腳本：
+
+   ```bash
+   docker exec -i floci python3 - --model-id us.anthropic.claude-sonnet-5-5-v1:0 --expect-timeout < scripts/acceptance/floci-converse.py
+   ```
+
+   印出 `timeout: ok (ModelTimeoutException after ...)` 才算通過。5 秒後 `docker exec floci sh -c 'ps -eo comm | grep -c -E "^(claude|codex)$"'` 印出 `0`。
+
+   **不要用第 3 步的指令驗逾時**：那三個請求很短，常常 2 秒內就回答完，沒有觸發逾時也照樣三行 `ok`，等於什麼都沒驗。`--expect-timeout` 改請模型寫一篇 600 字的故事，一定超過 2 秒。macOS 的 Podman 上，三次都在約 3 秒時拿到 `ModelTimeoutException`；同樣的設定跑第 3 步的指令，兩次裡有一次第一個請求在 2 秒內就完成了。
 
 ---
 
