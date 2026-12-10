@@ -78,7 +78,7 @@ docker run -d --name floci -p 127.0.0.1:4566:4566 -v floci-cli-logins:/app/cli-l
 docker exec -it -u 1001 floci claude auth login
 ```
 
-Building the Floci image, Codex, Podman and troubleshooting: [`docs/guide/guide-container.md`](./docs/guide/guide-container.md) (in Chinese).
+Building Floci's own image needs more memory than Podman's default VM has (about 5.8 GiB fails with `OutOfMemoryError`); the guide gives the fixes. Building the Floci image, Codex, Podman and troubleshooting: [`docs/guide/guide-container.md`](./docs/guide/guide-container.md) (in Chinese).
 
 ## Scope
 
