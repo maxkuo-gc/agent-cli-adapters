@@ -57,7 +57,7 @@ Floci 只把 `PATH`、`HOME` 這類固定的環境變數轉傳給轉接器（[`p
 
 ### 登入資料存在哪
 
-`/app/cli-logins` 宣告成 volume。使用者用 named volume 掛上去，刪掉容器重建時登入還在。新建的 named volume 沿用 image 裡這個資料夾的擁有者 1001:0（WSL2 的 Docker Desktop 與 macOS 的 Podman 實測）與權限。
+`/app/cli-logins` 宣告成 volume。使用者用 named volume 掛上去，刪掉容器重建時登入還在。新建的 named volume 沿用 image 裡這個資料夾的擁有者 1001:0（WSL2 的 Docker Desktop、Linux 的 Docker Engine 與 macOS 的 Podman 實測）與權限。
 
 | 資料夾 | 內容 |
 |---|---|
@@ -78,4 +78,4 @@ image 跟著 build 的平台：Apple 晶片上是 linux/arm64，x86_64 上是 li
 
 *  **需要什麼**：含 `cli` 後端的 Floci（合併前是 floci-io/floci#10593），以 uid 1001 執行 Floci，`HOME` 是 `/app`
 *  **怎麼取得**：Floci 沒有發布 JVM 版的 image；從 Floci 原始碼用它的 `docker/Dockerfile` build。它在容器裡跑 Maven，沒有設定 Java 的記憶體上限：約 5.8 GiB 的 Podman VM 會 `OutOfMemoryError`，加 `--env MAVEN_OPTS=-Xmx4g` 或改用 `docker/Dockerfile.jvm-package` 包本機編譯的結果都能過（macOS 的 Podman 實測），約 15.5 GiB 的 Docker Desktop 不用調
-*  **驗證過的**：Floci `45085fa94` 的 `docker/Dockerfile`（WSL2 的 Docker Desktop）與 `docker/Dockerfile.jvm-package`（macOS 的 Podman，Floci 先在本機編譯），兩者都以 `eclipse-temurin:25-jre-noble` 為底
+*  **驗證過的**：Floci `45085fa94` 的 `docker/Dockerfile`（WSL2 的 Docker Desktop 與 x86_64 Linux 的 Docker Engine）與 `docker/Dockerfile.jvm-package`（macOS 的 Podman，Floci 先在本機編譯），兩者都以 `eclipse-temurin:25-jre-noble` 為底

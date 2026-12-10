@@ -1,6 +1,6 @@
 # 用容器跑 Floci 與轉接器
 
-適用對象：想在自己電腦上用容器（Docker Desktop 或 Podman）跑 Floci，並讓 Bedrock 的請求由 Claude Code 或 Codex CLI 回答的開發者。需要會用 `git` 與 `docker`（或 `podman`），並有 Claude 或 ChatGPT 的訂閱。
+適用對象：想在自己電腦上用容器（Docker Desktop、Linux 的 Docker Engine 或 Podman）跑 Floci，並讓 Bedrock 的請求由 Claude Code 或 Codex CLI 回答的開發者。需要會用 `git` 與 `docker`（或 `podman`），並有 Claude 或 ChatGPT 的訂閱。
 
 這份文件涵蓋：build Floci 與轉接器的 image、在容器裡登入 CLI、啟動、從程式呼叫，以及換 CLI、升級與常見問題。image 裡有什麼見 [`../spec/container.md`](../spec/container.md)。不用容器、直接在本機跑 Floci 的做法見 [`../../README.md`](../../README.md)。
 
@@ -31,11 +31,12 @@ docker info --format '{{.MemTotal}}'
 podman info --format '{{.Host.MemTotal}}'
 ```
 
-印出的是 bytes。實測過的兩個環境：
+印出的是 bytes。實測過的三個環境：
 
 | 環境 | 能用的記憶體 | 照上面的指令 build |
 |---|---|---|
 | Windows 的 WSL2，Docker Desktop | 約 15.5 GiB | 成功 |
+| x86_64 的 Linux，Docker Engine | 約 30.6 GiB | 成功 |
 | macOS（Apple 晶片），Podman 預設的 VM | 約 5.8 GiB | 失敗，`OutOfMemoryError` |
 
 記憶體不夠時，照你的環境選一個：
@@ -101,7 +102,7 @@ Claude Code：
 docker exec -it -u 1001 floci claude auth login
 ```
 
-容器裡沒有瀏覽器，畫面會給一個網址。在你自己的瀏覽器打開、登入 Claude，把頁面給的授權碼貼回終端機（macOS 的 Podman 實測）。
+容器裡沒有瀏覽器，畫面會給一個網址。在你自己的瀏覽器打開、登入 Claude，把頁面給的授權碼貼回終端機（macOS 的 Podman 與 Linux 的 Docker Engine 實測）。
 
 Codex：
 
@@ -109,7 +110,7 @@ Codex：
 docker exec -it -u 1001 floci codex login --device-auth
 ```
 
-畫面會給一個網址與一組代碼。在你自己的瀏覽器打開網址、輸入代碼並登入 ChatGPT（macOS 的 Podman 實測）。
+畫面會給一個網址與一組代碼。在你自己的瀏覽器打開網址、輸入代碼並登入 ChatGPT（macOS 的 Podman 與 Linux 的 Docker Engine 實測）。
 
 確認登入狀態：
 
