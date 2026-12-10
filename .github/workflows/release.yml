@@ -1,34 +1,35 @@
 name: Release
 
-# dev → main 合併之後手動執行：在 main 的 HEAD 用 GoReleaser 建四個平台的執行檔，
-# 再建 tag 與 GitHub Release、掛上執行檔。步驟見 docs/runbook/runbook-release.md，
-# 行為見 docs/spec/release.md。
+# Run by hand after dev is merged into main: GoReleaser builds the binaries for four platforms at the
+# HEAD of main, then the tag and GitHub Release are created with the binaries attached.
+# Steps: docs/runbook/runbook-release.md. Behavior: docs/spec/release.md.
 #
-# 版號由人決定：這支不讀 commit 推算版號、不維護 CHANGELOG。Go 的版號就是 tag 本身，沒有要改的檔案。
-# release notes 由 GitHub 從上一個 release 到這次的 commit 自動產生。
+# People choose the version: this workflow does not derive it from commits or keep a CHANGELOG.
+# A Go version is the tag itself, so there is no file to change.
+# GitHub generates the release notes from the commits since the previous release.
 #
-# 執行檔一定要在這支裡建：用 GITHUB_TOKEN 建立的 release 與 tag 不會再觸發其他 workflow
-# （GitHub 刻意防止遞迴），另寫一支「推 tag 就建置」的 workflow 永遠不會跑。
+# The binaries must be built here: a release and tag created with GITHUB_TOKEN do not trigger other
+# workflows (GitHub prevents recursion on purpose), so a separate build-on-tag workflow would never run.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "版號，含 v 前綴（例：v1.2.3、v1.3.0-rc.1）"
+        description: "Version with the v prefix (for example v1.2.3 or v1.3.0-rc.1)"
         required: true
         type: string
       dry_run:
-        description: "只檢查與試算，不建立 tag 與 Release"
+        description: "Check and preview only; create no tag or Release"
         required: false
         type: boolean
         default: false
       expected_sha:
-        description: "試算時 summary 顯示的 commit SHA。填了的話，main 的 HEAD 不是它就不建立（防止試算之後有人合併進 main）"
+        description: "The commit SHA in the dry run summary. When set, nothing is created unless the HEAD of main is still that commit (in case something was merged after the dry run)"
         required: false
         type: string
         default: ""
 
-# 兩個人同時發不同版號時，兩個 tag 都會指向當下的 main，事後分不出哪個才是那一版。
-# 序列化、不取消（已經建好的 tag 取消不掉）。
+# If two people release different versions at once, both tags point to the same main and nobody can
+# tell later which is which. Run one at a time and never cancel (a created tag cannot be cancelled).
 concurrency:
   group: release
   cancel-in-progress: false
@@ -43,29 +44,29 @@ jobs:
     permissions:
       contents: write
     steps:
-      # 一律 checkout main，不管觸發時選了哪個 ref。fetch-depth: 0 才拿得到既有 tag 與完整歷史。
+      # Always check out main, whatever ref the run started from. fetch-depth: 0 brings the existing tags and full history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
 
-      - name: 檢查版號
+      - name: Check the version
         env:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           if ! printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'; then
-            echo "::error::版號格式不對：'$VERSION'。要 v<major>.<minor>.<patch>，可加 -<prerelease>。"
+            echo "::error::Invalid version '$VERSION'. Use v<major>.<minor>.<patch>, optionally followed by -<prerelease>."
             exit 1
           fi
           if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
-            echo "::error::tag $VERSION 已經存在（指向 $(git rev-parse --short "refs/tags/$VERSION")）。這支不覆蓋既有 tag。"
+            echo "::error::Tag $VERSION already exists (at $(git rev-parse --short "refs/tags/$VERSION")). This workflow never overwrites a tag."
             exit 1
           fi
 
-      # 先解析成具體 SHA。用分支名當 target 的話，這一步到建立 release 之間有人 push 進 main，
-      # tag 會指到沒人預期的 commit，而且不會有任何錯誤。
-      - name: 解析 main 的 HEAD
+      # Resolve to a concrete SHA first. With the branch name as the target, a push to main between this
+      # step and creating the release would put the tag on a commit nobody expected, with no error.
+      - name: Resolve the HEAD of main
         id: target
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,7 +75,7 @@ jobs:
           set -euo pipefail
           head_sha="$(git rev-parse HEAD)"
           if [ -n "$EXPECTED" ] && [ "$head_sha" != "$(git rev-parse "$EXPECTED^{commit}" 2>/dev/null || echo "$EXPECTED")" ]; then
-            echo "::error::main 的 HEAD 是 $head_sha，不是試算時的 $EXPECTED。試算之後有人合併進 main，重新試算確認範圍。"
+            echo "::error::The HEAD of main is $head_sha, not $EXPECTED from the dry run. Something was merged into main after the dry run; run it again and check what is included."
             exit 1
           fi
           {
@@ -83,7 +84,7 @@ jobs:
             echo "prev_tag=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
           } >> "$GITHUB_OUTPUT"
 
-      - name: 寫進 job summary
+      - name: Write the job summary
         env:
           VERSION: ${{ inputs.version }}
           SHA: ${{ steps.target.outputs.sha }}
@@ -98,24 +99,24 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| tag | \`$VERSION\` |"
-            echo "| 指向 | \`$SHORT\`（main） |"
+            echo "| target | \`$SHORT\` (main) |"
             echo "| commit | $(git log -1 --format=%s "$SHA") |"
-            echo "| 上一個 release | ${PREV:-沒有，這是第一個} |"
+            echo "| previous release | ${PREV:-none, this is the first} |"
             if [ "$DRY_RUN" = "true" ]; then
-              echo "| 模式 | 試算，不會建立任何東西 |"
+              echo "| mode | dry run, nothing is created |"
             else
-              echo "| 模式 | 建立 tag 與 Release |"
+              echo "| mode | create the tag and Release |"
             fi
             if [ -n "$PREV" ]; then
               echo
-              echo "納入的 commit（不含 merge commit，最多列 50 筆）："
+              echo "Included commits (merge commits left out, at most 50):"
               echo
               echo '```'
-              # 先寫進檔案再取前 50 行：直接 `git log | head` 在 pipefail 下，log 太長時 head 提早關閉會讓 git log 失敗。
+              # Write to a file, then take 50 lines: under pipefail, `git log | head` fails when head closes early on a long log.
               if git log --oneline --no-decorate --no-merges "$PREV..$SHA" > "$RUNNER_TEMP/commits.txt" 2>/dev/null; then
                 head -50 "$RUNNER_TEMP/commits.txt"
               else
-                echo "（算不出範圍：$PREV 不在 main 的歷史裡）"
+                echo "(cannot work out the range: $PREV is not in the history of main)"
               fi
               echo '```'
             fi
@@ -125,22 +126,23 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # 先建置、最後才建 tag：建置失敗時 GitHub 上什麼都不留，不必先刪 tag 才能重發。
-      # tag 只建在 job 的本機給 GoReleaser 取版號，不推上去。試算也跑這一步，確認建置會過。
-      - name: 本機 tag
+      # Build first and create the tag last: a failed build leaves nothing on GitHub, so no tag needs deleting
+      # before a retry. This tag exists only in the job's clone, for GoReleaser to read the version, and is
+      # never pushed. Dry runs build too, to prove the build passes.
+      - name: Tag locally
         env:
           VERSION: ${{ inputs.version }}
           SHA: ${{ steps.target.outputs.sha }}
         run: git tag "$VERSION" "$SHA"
 
-      - name: 建置發版產物
+      - name: Build the release artifacts
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version: v2.20.3
           args: release --clean --skip=publish
 
-      - name: 建立 Release 並掛上執行檔
+      - name: Create the Release and attach the binaries
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -148,10 +150,10 @@ jobs:
           SHA: ${{ steps.target.outputs.sha }}
         run: |
           set -euo pipefail
-          # 帶 - 的版號當 prerelease，不會蓋掉正式版的 Latest。
+          # A version with - is a prerelease, so it does not take Latest from the stable release.
           prerelease=()
           case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
-          # 先建草稿：上傳到一半失敗時只留一個沒有 tag 的草稿，刪掉重跑即可。
+          # Create a draft first: a failed upload leaves only a draft without a tag; delete it and run again.
           gh release create "$VERSION" \
             --draft \
             --target "$SHA" \
@@ -159,6 +161,6 @@ jobs:
             --generate-notes \
             "${prerelease[@]}" \
             dist/*.tar.gz dist/checksums.txt
-          # 公開時 GitHub 才在 $SHA 建 tag。
+          # GitHub creates the tag at $SHA when the release is published.
           gh release edit "$VERSION" --draft=false
           gh release view "$VERSION" --json url,assets --jq '.url, (.assets[].name)'

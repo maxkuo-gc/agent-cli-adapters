@@ -77,9 +77,9 @@
 
 | 停在哪一步 | GitHub 上留下什麼 | 怎麼辦 |
 |---|---|---|
-| 建置發版產物 | 什麼都沒有 | 修好、合進 main 之後重跑第 3 節 |
-| 建立 Release 並掛上執行檔：上傳時失敗 | 一個沒有 tag 的草稿 Release | `gh release delete vX.Y.Z --yes` 刪掉草稿，重跑第 3 節 |
-| 建立 Release 並掛上執行檔：公開時失敗 | 一個掛好執行檔的草稿 Release | 在 Release 頁面確認檔案齊全後按 Publish，或刪掉草稿重跑 |
+| `Build the release artifacts` | 什麼都沒有 | 修好、合進 main 之後重跑第 3 節 |
+| `Create the Release and attach the binaries`，上傳時失敗 | 一個沒有 tag 的草稿 Release | `gh release delete vX.Y.Z --yes` 刪掉草稿，重跑第 3 節 |
+| `Create the Release and attach the binaries`，公開時失敗 | 一個掛好執行檔的草稿 Release | 在 Release 頁面確認檔案齊全後按 Publish，或刪掉草稿重跑 |
 
 workflow 拒絕覆蓋已存在的 tag。真的要重發同一個已經公開的版號：
 
