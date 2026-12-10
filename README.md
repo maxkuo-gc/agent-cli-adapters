@@ -1,5 +1,9 @@
 # agent-cli-adapters
 
+[![Release](https://img.shields.io/github/v/release/maxkuo-gc/agent-cli-adapters)](https://github.com/maxkuo-gc/agent-cli-adapters/releases/latest)
+[![License](https://img.shields.io/github/license/maxkuo-gc/agent-cli-adapters)](./LICENSE)
+[![Go](https://img.shields.io/github/go-mod/go-version/maxkuo-gc/agent-cli-adapters)](./go.mod)
+
 English | [繁體中文](./README.zh-TW.md)
 
 Adapters that let coding-agent CLIs answer Amazon Bedrock Converse requests. One Go binary, one subcommand per CLI:

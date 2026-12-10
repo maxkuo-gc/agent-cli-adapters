@@ -1,5 +1,9 @@
 # agent-cli-adapters
 
+[![Release](https://img.shields.io/github/v/release/maxkuo-gc/agent-cli-adapters)](https://github.com/maxkuo-gc/agent-cli-adapters/releases/latest)
+[![License](https://img.shields.io/github/license/maxkuo-gc/agent-cli-adapters)](./LICENSE)
+[![Go](https://img.shields.io/github/go-mod/go-version/maxkuo-gc/agent-cli-adapters)](./go.mod)
+
 [English](./README.md) | 繁體中文
 
 讓寫程式用的 CLI 回答 Bedrock Converse 請求的轉接器。一支 Go 執行檔，每支 CLI 一個子指令：
