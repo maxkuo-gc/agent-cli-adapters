@@ -13,9 +13,9 @@ agent-cli-adapters claude   # Claude Code CLI
 agent-cli-adapters codex    # Codex CLI
 ```
 
-[Floci](https://github.com/floci-io/floci)（本機的 AWS 模擬器）的 Bedrock Runtime `cli` 後端，每個請求執行這支程式一次：從 stdin 交出請求，從 stdout 讀回 ConverseStream 事件。用 boto3 這類 SDK 呼叫 Bedrock 的程式，把 endpoint 指到 Floci，就能用你已經登入的 Claude 或 ChatGPT 訂閱回答。協定以 Floci 的 Bedrock Runtime 文件〈CLI Backend〉為準（還在 [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593) 審查中）。
+[Floci](https://github.com/floci-io/floci)（本機的 AWS 模擬器）的 Bedrock Runtime `cli` 後端，每個請求執行這支程式一次：從 stdin 交出請求，從 stdout 讀回 ConverseStream 事件。用 boto3 這類 SDK 呼叫 Bedrock 的程式，把 endpoint 指到 Floci，就能用你已經登入的 Claude 或 ChatGPT 訂閱回答。協定以 Floci 的 Bedrock Runtime 文件〈[CLI Backend](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md#cli-backend)〉為準。Floci 也會把 InvokeModel 與 InvokeModelWithResponseStream 的 body 轉成 Converse 呼叫，所以這兩個也能用：Anthropic Claude Messages 格式的 body 用 `claude`，`openai.*` 型號 ID 的 OpenAI Chat Completions 格式用 `codex`。
 
-**狀態：已發布 [v0.1.0](https://github.com/maxkuo-gc/agent-cli-adapters/releases/tag/v0.1.0)。** Floci 的 `cli` 後端還在審查，目前要用那支分支自己編 Floci。這一版回答純文字對話（系統提示、多輪歷史、串流）。帶工具、圖片、文件、結構化輸出或延伸思考的請求會回 `ValidationException`。
+**狀態：** 已發布，最新版本見 [Releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases)。Floci 的 `cli` 後端已經合進 Floci 的 `main`，但還沒有發布成正式版（最新的 2.6.0 沒有），目前要用 `main` 自己編 Floci。轉接器回答純文字對話（系統提示、多輪歷史、串流）。帶工具、圖片、文件、結構化輸出或延伸思考的請求會回 `ValidationException`。
 
 ## 安裝
 
@@ -49,11 +49,11 @@ Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-hom
 
 | 子指令 | 型號 ID | CLI 型號 |
 |---|---|---|
-| `claude` | `us.anthropic.claude-sonnet-4-5-20250929-v1:0`（Bedrock 的寫法，可帶任何跨區前綴或寫成 ARN） | `claude-sonnet-4-5-20250929` |
-| `claude` | `claude-sonnet-5-5` | `claude-sonnet-5-5` |
+| `claude` | `us.anthropic.claude-sonnet-5-5-v1:0`（Bedrock 的寫法，可帶任何跨區前綴或寫成 ARN） | `claude-sonnet-5-5` |
+| `claude` | `claude-opus-5-5` | `claude-opus-5-5` |
 | `codex` | `openai.gpt-6-sol`（這個專案的約定，Bedrock 上沒有 Codex 的型號 ID） | `gpt-6-sol` |
 
-其他型號 ID 一律拒絕。不管型號 ID 是什麼都要用同一個型號回答時，加 `--model <名稱>`，也接受 `sonnet` 這類別名。
+其他型號 ID 一律拒絕，CLI 已經不提供的型號也會失敗。不管型號 ID 是什麼都要用同一個型號回答時，加 `--model <名稱>`，也接受 `sonnet` 這類別名。程式固定送已經退役的型號 ID，或送應用程式推論設定檔的 ARN（裡面沒有型號名稱）時，就用這個參數。
 
 | 參數 | 子指令 | 意思 |
 |---|---|---|

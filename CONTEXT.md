@@ -44,7 +44,7 @@ _Avoid_：單講「帳號」「金鑰」
 
 ## 協定
 
-以 Floci 文件的〈CLI Backend〉為準（合併前在 [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593)），這裡只列會在程式與文件裡反覆出現的值。
+以 Floci 文件的〈[CLI Backend](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md#cli-backend)〉為準，這裡只列會在程式與文件裡反覆出現的值。
 
 | 項目 | 值 |
 |---|---|

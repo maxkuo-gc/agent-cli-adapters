@@ -2,7 +2,7 @@
 
 這份負責每個轉接器都一樣的部分：指令與參數、怎麼讀與檢查轉接請求、對話稿怎麼組、型號 ID 怎麼換算、事件怎麼印、錯誤種類怎麼選、子程序的環境變數與工作目錄、怎麼結束，以及 log。
 
-各支 CLI 怎麼啟動、輸出怎麼讀、失敗怎麼分類，分別在 [`claude.md`](./claude.md) 與 [`codex.md`](./codex.md)；建置與發版在 [`release.md`](./release.md)。協定本身由 Floci 定義，以 Floci 文件的〈CLI Backend〉為準（合併前在 [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593)，合併後是 [`docs/services/bedrock-runtime.md`](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md)），這份只寫轉接器這一側怎麼做。
+各支 CLI 怎麼啟動、輸出怎麼讀、失敗怎麼分類，分別在 [`claude.md`](./claude.md) 與 [`codex.md`](./codex.md)；建置與發版在 [`release.md`](./release.md)。協定本身由 Floci 定義，以 Floci 文件 [`docs/services/bedrock-runtime.md`](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md#cli-backend) 的〈CLI Backend〉為準，這份只寫轉接器這一側怎麼做。InvokeModel 與 InvokeModelWithResponseStream 由 Floci 先轉成 Converse，轉接器收到的 `operation` 一樣只有 `Converse` 與 `ConverseStream`。
 
 ## 1. 核心名詞定義
 
