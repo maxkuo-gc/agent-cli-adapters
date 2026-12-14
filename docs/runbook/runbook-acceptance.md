@@ -54,7 +54,7 @@ make acceptance
 
 ## 3. 經過 Floci 跑一次
 
-這一步確認轉接器在 Floci 的 `cli` 後端底下能用：Floci 執行指令的方式、環境變數放行清單、boto3 收到的回應。`cli` 後端還沒合進 Floci 時，用 [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593) 的分支。
+這一步確認轉接器在 Floci 的 `cli` 後端底下能用：Floci 執行指令的方式、環境變數放行清單、boto3 收到的回應。Floci 的正式版還沒有 `cli` 後端（最新的 2.6.0 沒有），所以下面從 Floci 的 `main` 編。
 
 1. 編轉接器：
 

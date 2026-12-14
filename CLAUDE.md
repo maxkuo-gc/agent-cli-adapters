@@ -67,7 +67,7 @@
 |---|---|
 | 專案介紹、開發流程、指令 | `README.md`、`make help` |
 | 網域詞彙 | `CONTEXT.md` |
-| 轉接器要遵守的協定（外部，Floci 定義） | Floci repo 的 `docs/services/bedrock-runtime.md`〈CLI Backend〉，還在 floci-io/floci#10593 |
+| 轉接器要遵守的協定（外部，Floci 定義） | Floci repo `main` 的 `docs/services/bedrock-runtime.md`〈CLI Backend〉 |
 | 進行中的需求 | `docs/PRD/` |
 | 系統現況規格 | `docs/spec/` |
 | 架構決策 | `docs/adr/` |

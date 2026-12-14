@@ -13,9 +13,9 @@ agent-cli-adapters claude   # Claude Code CLI
 agent-cli-adapters codex    # Codex CLI
 ```
 
-The Bedrock Runtime `cli` backend of [Floci](https://github.com/floci-io/floci), a local AWS emulator, runs this binary once per request: it writes the request to standard input and reads ConverseStream events from standard output. Point a program that calls Bedrock through an SDK such as boto3 at Floci, and it is answered with the Claude or ChatGPT plan you are already signed in to. The protocol is defined by Floci in the CLI Backend section of its Bedrock Runtime documentation (in review in [floci-io/floci#10593](https://github.com/floci-io/floci/pull/10593)).
+The Bedrock Runtime `cli` backend of [Floci](https://github.com/floci-io/floci), a local AWS emulator, runs this binary once per request: it writes the request to standard input and reads ConverseStream events from standard output. Point a program that calls Bedrock through an SDK such as boto3 at Floci, and it is answered with the Claude or ChatGPT plan you are already signed in to. The protocol is defined by Floci in the [CLI Backend](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md#cli-backend) section of its Bedrock Runtime documentation. Floci also translates InvokeModel and InvokeModelWithResponseStream bodies into Converse calls, so those work too: Anthropic Claude Messages bodies with `claude`, and OpenAI Chat Completions bodies on an `openai.*` model ID with `codex`.
 
-**Status: [v0.1.0](https://github.com/maxkuo-gc/agent-cli-adapters/releases/tag/v0.1.0) is out.** Floci's `cli` backend is still in review, so for now Floci has to be built from that branch. This version answers text conversations (system prompt, history, streaming). Tools, images, documents, structured output and extended thinking are rejected with a `ValidationException`.
+**Status:** released, latest version on the [releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases) page. Floci's `cli` backend is merged into Floci's `main` but not in a Floci release yet (the latest, 2.6.0, does not have it), so for now build Floci from `main`. The adapters answer text conversations (system prompt, history, streaming). Tools, images, documents, structured output and extended thinking are rejected with a `ValidationException`.
 
 ## Install
 
@@ -49,11 +49,11 @@ Model IDs are mapped to the CLI's model names:
 
 | Subcommand | Model ID | CLI model |
 |---|---|---|
-| `claude` | `us.anthropic.claude-sonnet-4-5-20250929-v1:0` (Bedrock form, any cross-region prefix or ARN) | `claude-sonnet-4-5-20250929` |
-| `claude` | `claude-sonnet-5-5` | `claude-sonnet-5-5` |
+| `claude` | `us.anthropic.claude-sonnet-5-5-v1:0` (Bedrock form, any cross-region prefix or ARN) | `claude-sonnet-5-5` |
+| `claude` | `claude-opus-5-5` | `claude-opus-5-5` |
 | `codex` | `openai.gpt-6-sol` (this project's convention; Bedrock has no Codex model IDs) | `gpt-6-sol` |
 
-Any other model ID is rejected. To answer every request with one model whatever the ID, add `--model <name>`, which also accepts aliases such as `sonnet`.
+Any other model ID is rejected, and so is a model the CLI no longer serves. To answer every request with one model whatever the ID, add `--model <name>`, which also accepts aliases such as `sonnet`. Use it when an application keeps sending an ID it pinned to a retired model, or an application inference profile ARN, which has no model name in it.
 
 | Flag | Subcommand | Meaning |
 |---|---|---|
