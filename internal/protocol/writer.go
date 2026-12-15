@@ -27,8 +27,25 @@ type textDelta struct {
 	} `json:"delta"`
 }
 
+// StopReason is the stopReason of a messageStop event: why the model stopped.
+// The values are Bedrock's Converse stop reasons
+// (https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ConverseOutput.html);
+// Floci rejects any other value.
+type StopReason string
+
+// The stop reasons an adapter can report.
+const (
+	StopEndTurn               StopReason = "end_turn"
+	StopToolUse               StopReason = "tool_use"
+	StopMaxTokens             StopReason = "max_tokens"
+	StopSequence              StopReason = "stop_sequence"
+	StopGuardrailIntervened   StopReason = "guardrail_intervened"
+	StopContentFiltered       StopReason = "content_filtered"
+	StopContextWindowExceeded StopReason = "model_context_window_exceeded"
+)
+
 type messageStop struct {
-	StopReason string `json:"stopReason"`
+	StopReason StopReason `json:"stopReason"`
 }
 
 type metadata struct {
@@ -67,9 +84,13 @@ func (w *Writer) TextDelta(text string) error {
 	return w.write("contentBlockDelta", body)
 }
 
-// MessageStop writes the messageStop event that ends a successful answer.
-func (w *Writer) MessageStop() error {
-	return w.write("messageStop", messageStop{StopReason: "end_turn"})
+// MessageStop writes the messageStop event that ends a successful answer. An
+// empty reason is written as end_turn, for a CLI that reports none.
+func (w *Writer) MessageStop(reason StopReason) error {
+	if reason == "" {
+		reason = StopEndTurn
+	}
+	return w.write("messageStop", messageStop{StopReason: reason})
 }
 
 // Metadata writes a metadata event. TotalTokens is computed from the other two.

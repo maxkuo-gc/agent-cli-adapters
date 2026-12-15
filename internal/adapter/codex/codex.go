@@ -501,7 +501,9 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 }
 
 func (s *session) finish(ctx context.Context) error {
-	if err := s.out.MessageStop(); err != nil {
+	// turn/completed carries a status but no stop reason (app-server schema of
+	// codex-cli 0.174.0), so a completed turn is always end_turn.
+	if err := s.out.MessageStop(protocol.StopEndTurn); err != nil {
 		return err
 	}
 	if s.usage == nil {
