@@ -15,7 +15,7 @@ agent-cli-adapters codex    # Codex CLI
 
 The Bedrock Runtime `cli` backend of [Floci](https://github.com/floci-io/floci), a local AWS emulator, runs this binary once per request: it writes the request to standard input and reads ConverseStream events from standard output. Point a program that calls Bedrock through an SDK such as boto3 at Floci, and it is answered with the Claude or ChatGPT plan you are already signed in to. The protocol is defined by Floci in the [CLI Backend](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md#cli-backend) section of its Bedrock Runtime documentation. Floci also translates InvokeModel and InvokeModelWithResponseStream bodies into Converse calls, so those work too: Anthropic Claude Messages bodies with `claude`, and OpenAI Chat Completions bodies on an `openai.*` model ID with `codex`.
 
-**Status:** released, latest version on the [releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases) page. Floci's `cli` backend is merged into Floci's `main` but not in a Floci release yet (the latest, 2.6.0, does not have it), so for now build Floci from `main`. The adapters answer text conversations (system prompt, history, streaming). Tools, images, documents, structured output and extended thinking are rejected with a `ValidationException`.
+**Status:** released, latest version on the [releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases) page. Floci's `cli` backend is in Floci 2.7.0 and later; 2.6.0 and earlier do not have it. The adapters answer text conversations (system prompt, history, streaming). Tools, images, documents, structured output and extended thinking are rejected with a `ValidationException`.
 
 ## Install
 

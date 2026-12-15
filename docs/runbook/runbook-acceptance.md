@@ -54,7 +54,7 @@ make acceptance
 
 ## 3. 經過 Floci 跑一次
 
-這一步確認轉接器在 Floci 的 `cli` 後端底下能用：Floci 執行指令的方式、環境變數放行清單、boto3 收到的回應。Floci 的正式版還沒有 `cli` 後端（最新的 2.6.0 沒有），所以下面從 Floci 的 `main` 編。
+這一步確認轉接器在 Floci 的 `cli` 後端底下能用：Floci 執行指令的方式、環境變數放行清單、boto3 收到的回應。Floci 2.7.0 起的正式版有 `cli` 後端，但 release 只附 native 執行檔，所以下面從 `2.7.0` tag 編 JVM 版。
 
 1. 編轉接器：
 
@@ -65,7 +65,7 @@ make acceptance
 2. 建置 Floci。需要 JDK 25（不想裝進系統，可以解壓縮到任何資料夾，用 `JAVA_HOME` 指過去）：
 
    ```bash
-   git clone https://github.com/floci-io/floci.git && cd floci
+   git clone --branch 2.7.0 https://github.com/floci-io/floci.git && cd floci
    ./mvnw -B -q package -DskipTests -Dcheckstyle.skip
    ```
 
