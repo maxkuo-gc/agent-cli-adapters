@@ -72,6 +72,8 @@ The `--model-map` file is a JSON object from a model ID to a CLI model. A key en
 }
 ```
 
+An application inference profile ARN names no model, so Floci also sends `profileModelIds`, the model ID of each model the profile stores, in order. The adapter then maps the first of them, after one extra step: a rule whose key matches the profile ARN (the whole ARN, the ID after its last `/`, or a prefix of either) comes right after `--model` and wins over everything else. Without such a rule, the first model ID goes through the map rules, the built-in mapping and `--default-model` as above. `model_substituted` then also carries `profile_model_id`, and `model_id` stays the profile ARN. A first model ID none of these maps is rejected with a message naming that ID and the profile. A call without `profileModelIds` is mapped from its model ID as before.
+
 Note: before this mapping, the `claude` subcommand passed any `anthropic.claude-*` ID through to Claude Code. A model ID outside the built-in list now fails until you add a rule or `--default-model`; `--model` works as before.
 
 | Flag | Subcommand | Meaning |

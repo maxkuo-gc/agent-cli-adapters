@@ -17,6 +17,10 @@ type Call struct {
 	Operation string
 	RequestID string
 	ModelID   string
+	// ProfileModelIDs is the model ID of each model of the application
+	// inference profile that ModelID names, in the profile's order. It is nil
+	// when the call carries none.
+	ProfileModelIDs []string
 	// Request is the caller's Converse body, unchanged.
 	Request json.RawMessage
 }
@@ -28,6 +32,7 @@ type rawCall struct {
 	Operation       json.RawMessage `json:"operation"`
 	RequestID       json.RawMessage `json:"requestId"`
 	ModelID         json.RawMessage `json:"modelId"`
+	ProfileModelIDs json.RawMessage `json:"profileModelIds"`
 	Request         json.RawMessage `json:"request"`
 }
 
@@ -60,7 +65,13 @@ func ReadCall(r io.Reader) (Call, error) {
 	var requestID string
 	// requestId is informational; a missing or non-string value leaves it empty.
 	_ = json.Unmarshal(raw.RequestID, &requestID)
-	return Call{Operation: operation, RequestID: requestID, ModelID: modelID, Request: raw.Request}, nil
+	var profileModelIDs []string
+	// Floci sends profileModelIds only for an application inference profile.
+	// A value that is not an array of strings is treated as missing.
+	if json.Unmarshal(raw.ProfileModelIDs, &profileModelIDs) != nil || len(profileModelIDs) == 0 {
+		profileModelIDs = nil
+	}
+	return Call{Operation: operation, RequestID: requestID, ModelID: modelID, ProfileModelIDs: profileModelIDs, Request: raw.Request}, nil
 }
 
 // isObject reports whether data is a single JSON object.

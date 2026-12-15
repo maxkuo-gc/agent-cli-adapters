@@ -155,6 +155,48 @@ func TestModelChoice(t *testing.T) {
 	}
 }
 
+func TestModelChoiceForProfile(t *testing.T) {
+	const profileARN = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/EXAMPLE"
+	mapFile := filepath.Join(t.TempDir(), "map.json")
+	if err := os.WriteFile(mapFile, []byte(`{"anthropic.claude-opus-5-5": "gpt-6-sol", "EXAMPLE": "gpt-6-luna"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	otherMap := filepath.Join(t.TempDir(), "other.json")
+	if err := os.WriteFile(otherMap, []byte(`{"anthropic.claude-opus-5-5": "gpt-6-sol"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name       string
+		profileIDs []string
+		args       []string
+		want       string
+	}{
+		{"built-in for the first entry", []string{"us.openai.gpt-6-sol"}, nil, "gpt-6-sol"},
+		{"map rule for the first entry", []string{"us.anthropic.claude-opus-5-5", "openai.gpt-6-luna"}, []string{"--model-map", otherMap}, "gpt-6-sol"},
+		{"rule on the profile id wins", []string{"anthropic.claude-opus-5-5"}, []string{"--model-map", mapFile}, "gpt-6-luna"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			r := conformance.Exec(t, conformance.Invocation{
+				Args:  append([]string{"codex", "--codex-path", fake(t, "answer")}, tt.args...),
+				Stdin: conformance.ProfileCall(profileARN, tt.profileIDs, conformance.UserText("", "Hi.")),
+				Home:  home,
+			})
+			if r.Code != 0 {
+				t.Fatalf("exit code %d; stdout:\n%s", r.Code, r.Stdout)
+			}
+			var thread struct{ Model string }
+			if err := json.Unmarshal(rpcRequests(t, r.Home)["thread/start params"], &thread); err != nil || thread.Model != tt.want {
+				t.Errorf("thread/start model = %q (%v), want %q", thread.Model, err, tt.want)
+			}
+		})
+	}
+}
+
 // run runs a fake with HOME set to home, or to a fresh directory with an
 // empty .codex in it.
 func run(t *testing.T, fakeName string, home string, extra ...string) conformance.Result {

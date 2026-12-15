@@ -142,3 +142,37 @@ func TestChoose(t *testing.T) {
 		})
 	}
 }
+
+func TestChooseForProfile(t *testing.T) {
+	const profile = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/EXAMPLE"
+	byARN := mustParse(t, `{"`+profile+`": "opus", "anthropic.claude-haiku-5-5": "claude-sonnet-5-5"}`)
+	byShortID := mustParse(t, `{"EXAMPLE": "opus"}`)
+	byARNPrefix := mustParse(t, `{"arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/*": "opus"}`)
+	byModel := mustParse(t, `{"anthropic.claude-haiku-5-5": "claude-sonnet-5-5"}`)
+	tests := []struct {
+		name    string
+		chooser Chooser
+		modelID string
+		want    string
+		source  Source
+		ok      bool
+	}{
+		{"rule on the profile ARN wins", Chooser{Rules: byARN, Builtin: builtin, Profile: profile}, "anthropic.claude-haiku-5-5", "opus", SourceRule, true},
+		{"rule on the profile's short id wins", Chooser{Rules: byShortID, Builtin: builtin, Profile: profile}, "anthropic.claude-haiku-5-5", "opus", SourceRule, true},
+		{"prefix rule on the profile ARN wins", Chooser{Rules: byARNPrefix, Builtin: builtin, Profile: profile}, "anthropic.claude-haiku-5-5", "opus", SourceRule, true},
+		{"rule on the first model", Chooser{Rules: byModel, Builtin: builtin, Profile: profile}, "anthropic.claude-haiku-5-5", "claude-sonnet-5-5", SourceRule, true},
+		{"built-in for the first model", Chooser{Rules: byShortID, Builtin: builtin}, "anthropic.claude-haiku-5-5", "claude-haiku-5-5", SourceBuiltin, true},
+		{"built-in when no rule matches the profile", Chooser{Builtin: builtin, Profile: profile}, "us.anthropic.claude-opus-5-5", "claude-opus-5-5", SourceBuiltin, true},
+		{"--model over the profile rule", Chooser{Force: "haiku", Rules: byARN, Builtin: builtin, Profile: profile}, "anthropic.claude-haiku-5-5", "haiku", SourceFlag, true},
+		{"default for an unknown first model", Chooser{Builtin: builtin, Default: "sonnet", Profile: profile}, "anthropic.claude-sonnet-4-5-20250929-v1:0", "sonnet", SourceDefault, true},
+		{"unknown first model fails", Chooser{Builtin: builtin, Profile: profile}, "anthropic.claude-sonnet-4-5-20250929-v1:0", "", SourceNone, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, source, ok := tt.chooser.Choose(tt.modelID)
+			if got != tt.want || source != tt.source || ok != tt.ok {
+				t.Errorf("Choose(%q) = %q, %v, %v; want %q, %v, %v", tt.modelID, got, source, ok, tt.want, tt.source, tt.ok)
+			}
+		})
+	}
+}

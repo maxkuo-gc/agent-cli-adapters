@@ -1,5 +1,7 @@
 // Package modelmap chooses the CLI model for a model ID: --model, then the
 // --model-map rules, then the adapter's built-in table, then --default-model.
+// For an application inference profile, a rule that matches the profile ARN
+// comes before the rules for the profile's first model.
 // A model ID that none of them maps is rejected rather than answered by some
 // other model.
 package modelmap
@@ -135,13 +137,22 @@ type Chooser struct {
 	Builtin func(modelID string) (string, bool)
 	// Default is --default-model: the CLI model when nothing else matches.
 	Default string
+	// Profile is the application inference profile ARN when the model ID
+	// passed to Choose is the profile's first model, else empty.
+	Profile string
 }
 
 // Choose returns the CLI model for modelID and the step that chose it, or
-// false when no step maps it.
+// false when no step maps it. With Profile set, a rule that matches Profile
+// wins over the rules for modelID.
 func (c Chooser) Choose(modelID string) (string, Source, bool) {
 	if c.Force != "" {
 		return c.Force, SourceFlag, true
+	}
+	if c.Profile != "" {
+		if model, ok := c.Rules.Lookup(c.Profile); ok {
+			return model, SourceRule, true
+		}
 	}
 	if model, ok := c.Rules.Lookup(modelID); ok {
 		return model, SourceRule, true

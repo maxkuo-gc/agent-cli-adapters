@@ -18,6 +18,7 @@
 | 系統提示 | `system_prompt` | Converse body 的 `system` 組成的文字，交給 CLI 的系統指示 |
 | 對話稿 | `transcript` | 把 Converse body 的多則訊息攤平成的一段文字，交給 CLI 當成這一輪的輸入 |
 | 型號 ID | `model_id` | 轉接請求的 `modelId`，Floci 從呼叫端的 URL 原樣轉來 |
+| 設定檔型號 ID | `profile_model_ids` | 轉接請求的 `profileModelIds`：`modelId` 是應用程式推論設定檔 ARN 時，設定檔裡每個型號的型號 ID，照設定檔的順序，可能重複；其他型號 ID 不帶這個欄位 |
 | CLI 型號 | `cli_model` | 轉接器換算後交給 CLI 的型號名稱 |
 | 執行資料夾 | `run_dir` | 轉接器每次執行自己建的暫存資料夾，CLI 在這裡啟動，結束時刪掉 |
 | CLI 程序群組 | `cli_process_group` | 轉接器啟動 CLI 時開的新程序群組，CLI 與它開的子程序都在裡面 |
@@ -130,7 +131,7 @@ User: <最後一則的文字>
 
 ### 型號 ID 怎麼換算
 
-照下面的順序找，用第一個對上的：
+轉接請求帶非空的 `profileModelIds` 時，換算的型號 ID 是它的第一個，不是 `modelId` 的設定檔 ARN，而且第 1 步之後先比對設定檔 ARN（〈應用程式推論設定檔〉）。沒帶、是 `null` 或空陣列時，照 `modelId` 換算。照下面的順序找，用第一個對上的：
 
 | 順序 | 來源 | 對上的條件 |
 |---|---|---|
@@ -145,6 +146,8 @@ User: <最後一則的文字>
 |---|---|
 | 型號 ID 換算得出 Claude 的名稱，但不在內建清單（已退役或不認得的型號；只有 `claude`） | `Model ID <型號 ID> does not name a current Claude model. Map it with --model-map, or start the adapter with --default-model or --model.` |
 | 型號 ID 不是這個家族的寫法 | `Model ID <型號 ID> is not a <Claude\|Codex> model. Use a <Claude\|Codex> model ID, map it with --model-map, or start the adapter with --default-model or --model.` |
+
+換算的是 `profileModelIds` 的第一個時，上表的 `<型號 ID>` 寫成 `<第一個型號 ID>, the first model of application inference profile <設定檔 ARN>,`，例如 `Model ID us.anthropic.claude-sonnet-4-5-20250929-v1:0, the first model of application inference profile arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/EXAMPLE, does not name a current Claude model. ...`。
 
 *  **換成別的型號都記 log**：用的 CLI 型號跟型號 ID 換算出來的名稱不同時（第 2、4 步，或型號 ID 根本換算不出名稱），記一筆 warn 的 `model_substituted`（〈log 寫什麼〉）。內建換算出來的名稱就是型號 ID 指的型號，不記。`--model`（第 1 步）是操作者明確指定每個請求都用的型號，也不記：每個請求記一筆只是雜訊，而 Floci 只保留 stderr 最後 8 KiB。
 
@@ -164,7 +167,24 @@ User: <最後一則的文字>
 *  每條 key 跟兩種寫法的型號 ID 比：收到的原文，以及去掉 ARN 前綴（只取最後一個 `/` 之後）再去掉跨區前綴之後的寫法。跨區前綴只認 Bedrock 跨區推論設定檔用的 `us.`、`us-gov.`、`eu.`、`apac.`、`jp.`、`au.`、`ca.`、`global.`：清單是封閉的，不然 `openai.` 這類廠商前綴會被當成跨區前綴去掉。所以 `anthropic.claude-sonnet-4-5-20250929-v1:0` 這條規則也對得上 `us.anthropic.claude-sonnet-4-5-20250929-v1:0` 與它的推論設定檔 ARN。
 *  **完全相同的規則優先於任何前綴規則；前綴規則之間取最長的**。所以一條寬的前綴規則可以兜底，個別的型號 ID 再用完全相同的規則改寫。
 *  比對分大小寫。
-*  應用程式推論設定檔的 ARN（`application-inference-profile/<亂數 ID>`）裡沒有型號名稱，內建的換算換不出來，可以用整個 ARN 或 `<亂數 ID>` 寫一條規則。
+*  應用程式推論設定檔的 ARN（`application-inference-profile/<亂數 ID>`）裡沒有型號名稱，可以用整個 ARN 或 `<亂數 ID>` 寫一條規則，見下一節。
+
+#### 應用程式推論設定檔
+
+Floci 在 `modelId` 是應用程式推論設定檔 ARN 時，另外送 `profileModelIds`。設定檔可以存好幾個型號（從跨區推論設定檔複製的，一個 Region 一個，同一個 ID 可能重複），轉接器只取第一個，照這個順序找：
+
+| 順序 | 來源 | 比對的型號 ID |
+|---|---|---|
+| 1 | `--model` | 不看 |
+| 2 | `--model-map` 的規則 | 設定檔 ARN，比法同〈對照規則怎麼比對〉：整個 ARN、`<亂數 ID>`、或兩者的前綴規則 |
+| 3 | `--model-map` 的規則 | `profileModelIds` 的第一個 |
+| 4 | 內建的換算 | `profileModelIds` 的第一個 |
+| 5 | `--default-model` | 不看 |
+
+*  **對得上設定檔 ARN 的規則優先於第一個型號的規則**：操作者為某個設定檔寫規則，是要指定這個設定檔用哪個型號，不管設定檔裡存的是什麼。用 `--model-map` 原有的比對方式，所以在 `profileModelIds` 出現之前寫好的 ARN 規則照舊生效。代價是一條寬到對得上設定檔 ARN 的前綴規則（例如 `arn:*`）會蓋過第一個型號的完全相同規則。
+*  **只取第一個**：一個請求只由一支 CLI 的一個型號回答，不輪流也不挑。從跨區推論設定檔複製的設定檔，每個型號都是同一個型號在不同 Region 的副本，取哪一個都一樣。
+*  **log**：`model_substituted` 的 `model_id` 仍是設定檔 ARN（呼叫端送的），另加 `profile_model_id` 記第一個型號 ID。是否記 log 照〈型號 ID 怎麼換算〉，用第一個型號 ID 換算出的名稱比。
+*  **欄位格式不對時當成沒帶**：`profileModelIds` 不是字串陣列時不回錯誤，照 `modelId` 換算，跟其他不認得的欄位一樣照收。Floci 對其他型號 ID 不送這個欄位。
 
 #### 內建的換算
 
@@ -292,7 +312,7 @@ Floci 在轉接器沒有印錯誤事件就失敗時（非 0 結束、輸出不�
 | event | level | 欄位 |
 |---|---|---|
 | `cli_failed` | warn | `cli`、`error_kind`、`exit_code`（CLI 已經結束時才有） |
-| `model_substituted` | warn | `cli`、`model_id`、`cli_model`，見〈型號 ID 怎麼換算〉 |
+| `model_substituted` | warn | `cli`、`model_id`、`profile_model_id`（換算的是 `profileModelIds` 的第一個時才有）、`cli_model`，見〈型號 ID 怎麼換算〉 |
 | `cli_output_unparsable` | warn | `cli`、`line_number` |
 | `cli_started` | debug | `cli`、`cli_model`、`operation`、`request_id` |
 | `cli_finished` | debug | `cli`、`duration_ms`、`input_tokens`、`output_tokens` |
@@ -315,11 +335,12 @@ type rawCall struct {
 	Operation       json.RawMessage `json:"operation"`       // "Converse" or "ConverseStream"
 	RequestID       json.RawMessage `json:"requestId"`
 	ModelID         json.RawMessage `json:"modelId"`
+	ProfileModelIDs json.RawMessage `json:"profileModelIds"` // only for an application inference profile ARN
 	Request         json.RawMessage `json:"request"` // the Converse body, unchanged
 }
 ```
 
-每個欄位先保留原始的 JSON，依〈轉接請求怎麼讀、怎麼檢查〉的順序逐一檢查型別；錯誤訊息才能照原樣寫出收到的值。`requestId` 不是字串時當成空的，只用在 log。
+每個欄位先保留原始的 JSON，依〈轉接請求怎麼讀、怎麼檢查〉的順序逐一檢查型別；錯誤訊息才能照原樣寫出收到的值。`requestId` 不是字串時當成空的，只用在 log。`profileModelIds` 不是字串陣列、是 `null` 或空陣列時當成沒帶。其他不認得的欄位照收不理。
 
 ### 事件的格式
 

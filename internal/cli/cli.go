@@ -222,7 +222,7 @@ func run(ctx context.Context, env Env, inv invocation, out *protocol.Writer, log
 	if err != nil {
 		return fail(out, err)
 	}
-	cliModel, fromFlag, err := chooseModel(ctx, inv, call.ModelID, logger)
+	cliModel, fromFlag, err := chooseModel(ctx, inv, call, logger)
 	if err != nil {
 		return fail(out, err)
 	}
@@ -261,12 +261,19 @@ func run(ctx context.Context, env Env, inv invocation, out *protocol.Writer, log
 	return exitOK
 }
 
-// chooseModel picks the CLI model for modelID and logs model_substituted when
-// a map rule or --default-model chose a model other than the one the ID names.
-// --model is the operator's explicit choice for every request, so it is not
-// logged. It returns true when --model chose the model.
-func chooseModel(ctx context.Context, inv invocation, modelID string, logger *slog.Logger) (string, bool, error) {
+// chooseModel picks the CLI model for the call's model ID and logs
+// model_substituted when a map rule or --default-model chose a model other
+// than the one the ID names. --model is the operator's explicit choice for
+// every request, so it is not logged. It returns true when --model chose the
+// model. For an application inference profile, the model ID mapped is the
+// profile's first model, after the rules for the profile ARN itself.
+func chooseModel(ctx context.Context, inv invocation, call protocol.Call, logger *slog.Logger) (string, bool, error) {
 	a := inv.adapter
+	modelID, profile, subject := call.ModelID, "", call.ModelID
+	if len(call.ProfileModelIDs) > 0 {
+		modelID, profile = call.ProfileModelIDs[0], call.ModelID
+		subject = modelID + ", the first model of application inference profile " + profile + ","
+	}
 	named, isFamily := a.CLIModel(modelID)
 	chooser := modelmap.Chooser{
 		Force: inv.model,
@@ -275,6 +282,7 @@ func chooseModel(ctx context.Context, inv invocation, modelID string, logger *sl
 			return named, isFamily && a.KnownModel(named)
 		},
 		Default: inv.defaultModel,
+		Profile: profile,
 	}
 	cliModel, source, ok := chooser.Choose(modelID)
 	if !ok {
@@ -282,15 +290,19 @@ func chooseModel(ctx context.Context, inv invocation, modelID string, logger *sl
 		if isFamily {
 			return "", false, protocol.Errorf(protocol.KindValidation,
 				"Model ID %s does not name a current %s model. Map it with --model-map, or start the adapter with --default-model or --model.",
-				modelID, family)
+				subject, family)
 		}
 		return "", false, protocol.Errorf(protocol.KindValidation,
 			"Model ID %s is not a %s model. Use a %s model ID, map it with --model-map, or start the adapter with --default-model or --model.",
-			modelID, family, family)
+			subject, family, family)
 	}
 	if source != modelmap.SourceFlag && (!isFamily || cliModel != named) {
-		logger.LogAttrs(ctx, slog.LevelWarn, "model_substituted",
-			slog.String("cli", a.Info().Name), slog.String("model_id", modelID), slog.String("cli_model", cliModel))
+		attrs := []slog.Attr{slog.String("cli", a.Info().Name), slog.String("model_id", call.ModelID)}
+		if profile != "" {
+			attrs = append(attrs, slog.String("profile_model_id", modelID))
+		}
+		attrs = append(attrs, slog.String("cli_model", cliModel))
+		logger.LogAttrs(ctx, slog.LevelWarn, "model_substituted", attrs...)
 	}
 	return cliModel, source == modelmap.SourceFlag, nil
 }

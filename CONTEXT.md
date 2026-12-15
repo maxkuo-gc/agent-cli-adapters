@@ -33,7 +33,7 @@ _Avoid_：「prompt」「歷史」（歷史只指最後一則之前的訊息）
 **事件**：轉接器印到 stdout 的一行 JSON，只有一個 key：ConverseStream 的事件名稱（`messageStart`、`contentBlockDelta` 等），或失敗時的 `error`（這一行叫**錯誤事件**）。兩種 operation 都印事件，`Converse` 由 Floci 組成完整回應。
 _Avoid_：「chunk」「訊息」（訊息是對話裡的一則 message）
 
-**型號 ID**、**CLI 型號**：型號 ID 是轉接請求的 `modelId`，Floci 從呼叫端的 URL 原樣轉來，例如 `us.anthropic.claude-sonnet-5-5-v1:0`；CLI 型號是轉接器換算後交給 CLI 的，例如去掉跨區前綴、廠商前綴與版本後綴之後的 `claude-sonnet-5-5`，或 `--model`、`--model-map`、`--default-model` 指定的型號。換算規則寫在 spec。
+**型號 ID**、**CLI 型號**：型號 ID 是轉接請求的 `modelId`，Floci 從呼叫端的 URL 原樣轉來，例如 `us.anthropic.claude-sonnet-5-5-v1:0`；CLI 型號是轉接器換算後交給 CLI 的，例如去掉跨區前綴、廠商前綴與版本後綴之後的 `claude-sonnet-5-5`，或 `--model`、`--model-map`、`--default-model` 指定的型號。型號 ID 是應用程式推論設定檔 ARN 時，換算的是轉接請求 `profileModelIds` 的第一個型號 ID，但對得上設定檔 ARN 的對照規則優先。換算規則寫在 spec。
 _Avoid_：單講「模型」「model」
 
 **執行資料夾**：轉接器每次執行在暫存位置自己建的資料夾，CLI 在這裡啟動，結束時刪掉。不是轉接器的工作目錄，也不是 Floci 開的那個資料夾。
