@@ -1,6 +1,6 @@
 // Tests for the Claude Code adapter. The conformance suite covers the
 // protocol through fake claude scripts in testdata; the tests here cover what
-// is specific to Claude Code: model ID mapping, flags, the failure text it
+// is specific to Claude Code: model ID mapping and the built-in model table, flags, the failure text it
 // matches, and how its stream-json lines are read. The fakes' output is
 // written by hand in the shape Claude Code 2.1.x prints, not recorded.
 package claude_test
@@ -21,7 +21,7 @@ import (
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/conformance"
 )
 
-const modelID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+const modelID = "us.anthropic.claude-sonnet-5-5"
 
 func fake(t *testing.T, name string) string {
 	t.Helper()
@@ -92,6 +92,90 @@ func TestCLIModel(t *testing.T) {
 	}
 }
 
+func TestKnownModel(t *testing.T) {
+	for name, want := range map[string]bool{
+		"claude-opus-5-5": true, "claude-sonnet-5-5": true, "claude-haiku-5-5": true,
+		"claude-fable-5-2": true, "claude-opus-4-6": true, "claude-haiku-4-5-20251001": true,
+		"claude-sonnet-4-5-20250929": false, "claude-3-5-haiku-20241022": false,
+		"claude-opus-4-1-20250805": false, "claude-opus-9-9": false, "": false,
+	} {
+		if got := claude.New().KnownModel(name); got != want {
+			t.Errorf("KnownModel(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// modelRun runs the answer fake for modelID with extra flags and returns the
+// --model argument the fake received, or "" when it was not started.
+func modelRun(t *testing.T, modelID string, extra ...string) (string, conformance.Result) {
+	t.Helper()
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  append([]string{"claude", "--claude-path", fake(t, "answer")}, extra...),
+		Stdin: conformance.Call(modelID, conformance.UserText("", "Hi.")),
+	})
+	data, err := os.ReadFile(filepath.Join(r.Home, "argv"))
+	if err != nil {
+		return "", r
+	}
+	for _, arg := range strings.Split(string(data), "\n") {
+		if model, ok := strings.CutPrefix(arg, "--model="); ok {
+			return model, r
+		}
+	}
+	t.Fatalf("argv has no --model: %q", data)
+	return "", r
+}
+
+func TestModelChoice(t *testing.T) {
+	mapFile := filepath.Join(t.TempDir(), "map.json")
+	rules := `{"anthropic.claude-sonnet-4-5-20250929-v1:0": "claude-sonnet-5-5", "anthropic.claude-3*": "haiku"}`
+	if err := os.WriteFile(mapFile, []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	retired := "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+	tests := []struct {
+		name, modelID string
+		args          []string
+		want          string
+		substituted   bool
+	}{
+		{"built-in", "global.anthropic.claude-opus-5-5", nil, "claude-opus-5-5", false},
+		{"built-in with a version suffix", "us.anthropic.claude-sonnet-5-5-v1:0", nil, "claude-sonnet-5-5", false},
+		{"map rule", retired, []string{"--model-map", mapFile}, "claude-sonnet-5-5", true},
+		{"map prefix rule", "anthropic.claude-3-5-haiku-20241022-v1:0", []string{"--model-map", mapFile}, "haiku", true},
+		{"default model", retired, []string{"--default-model", "sonnet"}, "sonnet", true},
+		{"default model not used for a built-in ID", "us.anthropic.claude-opus-5-5", []string{"--default-model", "sonnet"}, "claude-opus-5-5", false},
+		{"--model over the map, not logged", retired, []string{"--model-map", mapFile, "--model", "opus"}, "opus", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, r := modelRun(t, tt.modelID, tt.args...)
+			if r.Code != 0 || got != tt.want {
+				t.Fatalf("exit code %d, --model=%q; want 0, %q; stdout:\n%s", r.Code, got, tt.want, r.Stdout)
+			}
+			logged := strings.Contains(r.Stderr, `"msg":"model_substituted"`)
+			if logged != tt.substituted {
+				t.Errorf("model_substituted logged = %v, want %v; stderr:\n%s", logged, tt.substituted, r.Stderr)
+			}
+			if tt.substituted && !strings.Contains(r.Stderr, `"model_id":"`+tt.modelID+`","cli_model":"`+tt.want+`"`) {
+				t.Errorf("stderr lacks model_id and cli_model:\n%s", r.Stderr)
+			}
+		})
+	}
+}
+
+func TestRetiredModelIDFails(t *testing.T) {
+	modelID := "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+	got, r := modelRun(t, modelID)
+	want := `{"error":{"kind":"validation","message":"Model ID ` + modelID + ` does not name a current Claude model. Map it with --model-map, or start the adapter with --default-model or --model."}}`
+	if r.Code != 1 || strings.TrimSpace(r.Stdout) != want {
+		t.Errorf("exit code %d, stdout %s; want 1, %s", r.Code, r.Stdout, want)
+	}
+	if got != "" {
+		t.Errorf("claude was started with --model=%s", got)
+	}
+}
+
 func TestArgumentsAndFlags(t *testing.T) {
 	r := conformance.Exec(t, conformance.Invocation{
 		Args:  []string{"claude", "--claude-path", fake(t, "answer"), "--model", "sonnet", "--claude-config-dir", "/settings/EXAMPLE"},
@@ -137,7 +221,7 @@ func TestFailureMessages(t *testing.T) {
 		fake, kind, message string
 	}{
 		{"usage-limit", "throttling", "The Claude Code usage limit is reached. It resets at 2026-01-01T00:00:00Z."},
-		{"unknown-model", "validation", "Claude Code cannot use model claude-sonnet-4-5-20250929 (from model ID " + modelID + ")."},
+		{"unknown-model", "validation", "Claude Code cannot use model claude-sonnet-5-5 (from model ID " + modelID + ")."},
 		{"signed-out", "accessDenied", `Claude Code is not signed in on this machine. Run "claude auth login" and try again.`},
 		{"other-error", "modelError", "Claude Code failed: it reported an error."},
 		{"crash", "modelError", "Claude Code failed: it ended without a final result (exit code 3)."},

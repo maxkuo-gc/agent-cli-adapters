@@ -105,6 +105,10 @@ func (a *Adapter) CLIModel(modelID string) (string, bool) {
 	return name, ok && modelid.Valid(name)
 }
 
+// KnownModel accepts every name: Codex models have no Bedrock model IDs to
+// list, so the openai. convention is the whole built-in mapping.
+func (a *Adapter) KnownModel(string) bool { return true }
+
 // Run runs one thread and one turn on a fresh `codex app-server`.
 func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Writer) error {
 	home := a.home

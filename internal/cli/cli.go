@@ -19,6 +19,7 @@ import (
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/adapter/codex"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/conversation"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/modelid"
+	"github.com/maxkuo-gc/agent-cli-adapters/internal/modelmap"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/protocol"
 )
 
@@ -110,9 +111,11 @@ func Main(ctx context.Context, env Env) int {
 
 // invocation is the parsed command line.
 type invocation struct {
-	adapter adapter.Adapter
-	model   string
-	debug   bool
+	adapter      adapter.Adapter
+	model        string
+	defaultModel string
+	rules        modelmap.Rules
+	debug        bool
 }
 
 func parse(env Env, out *protocol.Writer) (invocation, int, bool) {
@@ -137,7 +140,10 @@ func parse(env Env, out *protocol.Writer) (invocation, int, bool) {
 	inv := invocation{adapter: chosen}
 	fs := flag.NewFlagSet("agent-cli-adapters "+chosen.Info().Name, flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
+	var mapFile string
 	fs.StringVar(&inv.model, "model", "", "CLI model to use for every request, instead of mapping the model ID")
+	fs.StringVar(&mapFile, "model-map", "", "JSON file that maps model IDs, or model ID prefixes ending in *, to CLI models; its rules win over the built-in ones")
+	fs.StringVar(&inv.defaultModel, "default-model", "", "CLI model for a model ID that no rule maps (default: reject the request)")
 	fs.BoolVar(&inv.debug, "debug", false, "log at debug level and copy the CLI's stderr to stderr")
 	chosen.RegisterFlags(fs)
 	if err := fs.Parse(env.Args[1:]); err != nil {
@@ -150,11 +156,21 @@ func parse(env Env, out *protocol.Writer) (invocation, int, bool) {
 		fs.Usage()
 		return invocation{}, usageError(out, fmt.Sprintf("unexpected argument %q", fs.Arg(0))), true
 	}
-	modelSet := false
-	fs.Visit(func(f *flag.Flag) { modelSet = modelSet || f.Name == "model" })
-	if modelSet && !modelid.ValidFlag(inv.model) {
-		fs.Usage()
-		return invocation{}, usageError(out, "--model must not be empty, start with -, or contain spaces"), true
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	for _, f := range []struct{ name, value string }{{"model", inv.model}, {"default-model", inv.defaultModel}} {
+		if set[f.name] && !modelid.ValidFlag(f.value) {
+			fs.Usage()
+			return invocation{}, usageError(out, "--"+f.name+" must not be empty, start with -, or contain spaces"), true
+		}
+	}
+	if set["model-map"] {
+		rules, err := modelmap.Load(mapFile)
+		if err != nil {
+			fs.Usage()
+			return invocation{}, usageError(out, fmt.Sprintf("--model-map %s: %v", mapFile, err)), true
+		}
+		inv.rules = rules
 	}
 	if err := chosen.CheckFlags(); err != nil {
 		fs.Usage()
@@ -206,15 +222,9 @@ func run(ctx context.Context, env Env, inv invocation, out *protocol.Writer, log
 	if err != nil {
 		return fail(out, err)
 	}
-	info := inv.adapter.Info()
-	cliModel, fromFlag := inv.model, inv.model != ""
-	if !fromFlag {
-		var ok bool
-		if cliModel, ok = inv.adapter.CLIModel(call.ModelID); !ok {
-			return fail(out, protocol.Errorf(protocol.KindValidation,
-				"Model ID %s is not a %s model. Use a %s model ID, or start the adapter with --model.",
-				call.ModelID, info.Family, info.Family))
-		}
+	cliModel, fromFlag, err := chooseModel(ctx, inv, call.ModelID, logger)
+	if err != nil {
+		return fail(out, err)
 	}
 	runDir, err := os.MkdirTemp(env.TempDir, "agent-cli-adapters-")
 	if err != nil {
@@ -249,6 +259,40 @@ func run(ctx context.Context, env Env, inv invocation, out *protocol.Writer, log
 		return fail(out, err)
 	}
 	return exitOK
+}
+
+// chooseModel picks the CLI model for modelID and logs model_substituted when
+// a map rule or --default-model chose a model other than the one the ID names.
+// --model is the operator's explicit choice for every request, so it is not
+// logged. It returns true when --model chose the model.
+func chooseModel(ctx context.Context, inv invocation, modelID string, logger *slog.Logger) (string, bool, error) {
+	a := inv.adapter
+	named, isFamily := a.CLIModel(modelID)
+	chooser := modelmap.Chooser{
+		Force: inv.model,
+		Rules: inv.rules,
+		Builtin: func(string) (string, bool) {
+			return named, isFamily && a.KnownModel(named)
+		},
+		Default: inv.defaultModel,
+	}
+	cliModel, source, ok := chooser.Choose(modelID)
+	if !ok {
+		family := a.Info().Family
+		if isFamily {
+			return "", false, protocol.Errorf(protocol.KindValidation,
+				"Model ID %s does not name a current %s model. Map it with --model-map, or start the adapter with --default-model or --model.",
+				modelID, family)
+		}
+		return "", false, protocol.Errorf(protocol.KindValidation,
+			"Model ID %s is not a %s model. Use a %s model ID, map it with --model-map, or start the adapter with --default-model or --model.",
+			modelID, family, family)
+	}
+	if source != modelmap.SourceFlag && (!isFamily || cliModel != named) {
+		logger.LogAttrs(ctx, slog.LevelWarn, "model_substituted",
+			slog.String("cli", a.Info().Name), slog.String("model_id", modelID), slog.String("cli_model", cliModel))
+	}
+	return cliModel, source == modelmap.SourceFlag, nil
 }
 
 // readCall reads the adapter call, giving up when ctx is canceled so Ctrl-C

@@ -34,8 +34,13 @@ type Adapter interface {
 	// CheckFlags validates the adapter's flags after parsing and describes
 	// the first problem it finds.
 	CheckFlags() error
-	// CLIModel maps a model ID to the CLI's model name.
+	// CLIModel returns the CLI model name a model ID names, or false when it
+	// names no model of the CLI's family.
 	CLIModel(modelID string) (string, bool)
+	// KnownModel reports whether the built-in table maps a name CLIModel
+	// returned. A model ID whose name it does not know needs a --model-map
+	// rule, --default-model or --model.
+	KnownModel(name string) bool
 	// Run runs the CLI and writes the answer to out. A failure the CLI
 	// reports is written with out.Fail and returned. When ctx is canceled,
 	// Run stops the CLI and returns without writing anything more.
