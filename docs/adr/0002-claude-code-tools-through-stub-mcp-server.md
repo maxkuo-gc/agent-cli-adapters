@@ -77,5 +77,5 @@ Claude Code 2.1.329 實測支持這個做法：工具在 Claude Code 裡叫 `mcp
 ## More Information
 
 * 需求與驗收條件：[PRD](../PRD/2026-12-16-client-side-tools.md)。
-* Codex CLI 不需要這個做法：app-server 有原生的 `dynamicTools` 與 `item/tool/call`。但 codex-cli 0.174.0 把工具包進 code mode，歷史又可以用 `thread/inject_items` 原生重播，這兩件事要不要接受、怎麼做，列在 PRD 的〈開放問題〉，還沒定案，這份 ADR 不涵蓋。
-* 相關 issue：#30（這個功能）、#28 與 PR #32（真實的停止原因）、#31（多輪歷史原生傳給 CLI）。tool 歷史怎麼交給 Claude Code 不在這份 ADR：PRD 用轉接器寫的 session 檔加 `--resume` 原生重播，因為 `--input-format stream-json` 實測不會把 assistant 行放進模型的上下文。
+* Codex CLI 不需要這個做法：app-server 有原生的 `dynamicTools`，換上轉接器改過的型號清單（[`codex.md`](../spec/codex.md)〈關掉 Codex 自己的工具〉）之後，模型直接看到呼叫端的工具，怎麼接見 PRD。
+* 相關 issue：#30（這個功能）、#28 與 PR #32（真實的停止原因）、#31（多輪歷史原生傳給 CLI）。tool 歷史怎麼交給 Claude Code 不在這份 ADR：PRD 用轉接器寫在執行資料夾的歷史檔加 `--resume` 原生重播，因為 `--input-format stream-json` 實測不會把 assistant 行放進模型的上下文。
