@@ -110,6 +110,9 @@ func (a *Adapter) CLIModel(modelID string) (string, bool) {
 // list, so the openai. convention is the whole built-in mapping.
 func (a *Adapter) RetiredModel(string) bool { return false }
 
+// SupportsTools is false: tool requests are rejected.
+func (a *Adapter) SupportsTools() bool { return false }
+
 // Run runs one thread and one turn on a fresh `codex app-server`.
 func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Writer) error {
 	home := a.home
