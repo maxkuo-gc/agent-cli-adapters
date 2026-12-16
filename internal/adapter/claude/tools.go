@@ -136,7 +136,9 @@ func writeHistory(req adapter.Request) (string, string, error) {
 	}
 	messages := req.Prompt.Messages
 	for _, m := range messages[:len(messages)-1] {
-		content := contentBlocks(m.Blocks)
+		results, rest := contentBlocks(m.Blocks)
+		// The API wants tool results before text.
+		content := append(results, rest...)
 		switch {
 		case len(content) == 0:
 		case m.Role == "assistant":
@@ -145,14 +147,7 @@ func writeHistory(req adapter.Request) (string, string, error) {
 			add(historyMessage{Role: m.Role, Content: content}, false)
 		}
 	}
-	var results, text []contentBlock
-	for _, b := range contentBlocks(messages[len(messages)-1].Blocks) {
-		if b.Type == "tool_result" {
-			results = append(results, b)
-		} else {
-			text = append(text, b)
-		}
-	}
+	results, text := contentBlocks(messages[len(messages)-1].Blocks)
 	if len(results) > 0 {
 		add(historyMessage{Role: "user", Content: results}, false)
 		// A history that ends with a tool result makes Claude Code add an
@@ -179,21 +174,20 @@ func writeHistory(req adapter.Request) (string, string, error) {
 	return path, string(stdin) + "\n", err
 }
 
-// contentBlocks converts blocks to the Messages API. Blank text is left out:
-// the API refuses it.
-func contentBlocks(blocks []conversation.Block) []contentBlock {
-	var out []contentBlock
+// contentBlocks converts blocks to the Messages API, tool results apart from
+// text and tool calls. Blank text is left out: the API refuses it.
+func contentBlocks(blocks []conversation.Block) (results, rest []contentBlock) {
 	for _, b := range blocks {
 		switch {
 		case b.ToolUse != nil:
-			out = append(out, contentBlock{Type: "tool_use", ID: b.ToolUse.ID, Name: cliToolName(b.ToolUse.Name), Input: b.ToolUse.Input})
+			rest = append(rest, contentBlock{Type: "tool_use", ID: b.ToolUse.ID, Name: cliToolName(b.ToolUse.Name), Input: b.ToolUse.Input})
 		case b.ToolResult != nil:
-			out = append(out, contentBlock{Type: "tool_result", ToolUseID: b.ToolResult.ID, Content: &b.ToolResult.Text, IsError: b.ToolResult.IsError})
+			results = append(results, contentBlock{Type: "tool_result", ToolUseID: b.ToolResult.ID, Content: &b.ToolResult.Text, IsError: b.ToolResult.IsError})
 		case strings.TrimSpace(b.Text) != "":
-			out = append(out, contentBlock{Type: "text", Text: b.Text})
+			rest = append(rest, contentBlock{Type: "text", Text: b.Text})
 		}
 	}
-	return out
+	return results, rest
 }
 
 // newUUID returns a random (version 4) UUID.

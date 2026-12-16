@@ -181,8 +181,8 @@ func TestToolHistory(t *testing.T) {
 			append(slices.Clone(history), `{"role":"user","content":[`+results+`,{"text":"Which is warmer?"}]}`),
 			append(slices.Clone(start), answered, virtual)},
 		{"a later question", `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Thanks. And Paris?"}]}}`,
-			append(slices.Clone(history), `{"role":"user","content":[`+results+`]}`, `{"role":"assistant","content":[{"text":"Taipei."}]}`, `{"role":"user","content":[{"text":"Thanks. And Paris?"}]}`),
-			append(slices.Clone(start), answered, row{"assistant", false, []any{text("Taipei.")}})},
+			append(slices.Clone(history), `{"role":"user","content":[{"text":"Here you go."},`+results+`]}`, `{"role":"assistant","content":[{"text":"Taipei."}]}`, `{"role":"user","content":[{"text":"Thanks. And Paris?"}]}`),
+			append(slices.Clone(start), row{"user", false, append(slices.Clone(answered.content), text("Here you go."))}, row{"assistant", false, []any{text("Taipei.")}})},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
