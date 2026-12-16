@@ -2,7 +2,7 @@
 status: "proposed"
 date: 2026-12-16
 outcome: "Claude Code 的呼叫端工具由轉接器自帶的 stub MCP 伺服器（同一支執行檔的隱藏子指令）宣告，工具從不執行，模型一要呼叫工具，這一輪就以 tool_use 結束"
-notes: "有工具的請求要拿掉 --safe-mode，改靠 --setting-sources=、--strict-mcp-config 與 --tools 空字串隔離使用者的設定；工具名稱會多 mcp__t__ 前綴；binary 多一個不列在 --help 的子指令"
+notes: "有工具的請求要拿掉 --safe-mode，改靠 --setting-sources=、--strict-mcp-config 與 --tools 空字串隔離使用者的設定（實測擋得住使用者的 CLAUDE.md）；工具名稱會多 mcp__t__ 前綴；binary 多一個不列在 --help 的子指令"
 ---
 
 # Claude Code 的呼叫端工具透過 stub MCP 伺服器宣告
@@ -39,9 +39,9 @@ Claude Code 2.1.329 實測支持這個做法：工具在 Claude Code 裡叫 `mcp
 * 好處：`toolUse` 的名稱、id、input 都來自模型的結構化輸出，input 一定是 Claude Code 解析過的 JSON。
 * 好處：工具從不執行。`dontAsk` 擋在前面，stub 伺服器就算收到 `tools/call` 也不回應。
 * 好處：只發一支執行檔。MCP 設定檔寫在執行資料夾，指令是轉接器自己的絕對路徑。
-* 代價：**有工具的請求要拿掉 `--safe-mode`**：實測帶著它時 `--mcp-config` 的伺服器根本不會啟動。之後擋住使用者設定的只剩 `--setting-sources=`、`--strict-mcp-config`、`--tools ""` 與 `--disable-slash-commands`。實測 init 行只列出 stub 伺服器、沒有 skill 與 slash command；使用者的 `CLAUDE.md` 有沒有載入只從 token 數推測，要在驗收時直接驗。
-* 代價：名稱多了 `mcp__t__` 前綴（伺服器名稱取一個字母），Bedrock 允許 64 個字元的名稱，加上前綴最長 72。69 個字元實測可用，72 沒有量。
-* 代價：轉接器要讀完 tool_use 區塊、`message_delta` 的 `stop_reason: tool_use` 與 result 行，並把 `is_error: true` 的 `error_max_turns`、`permission_denied` 行與合成的 `tool_result` 當成正常結束的一部分。完整的 `assistant` 行在 `content_block_stop` 之前就出現，看到它就停會切掉同一則訊息裡後面的工具呼叫。
+* 代價：**有工具的請求要拿掉 `--safe-mode`**：實測帶著它時 `--mcp-config` 的伺服器根本不會啟動。之後擋住使用者設定的只剩 `--setting-sources=`、`--strict-mcp-config`、`--tools ""` 與 `--disable-slash-commands`。實測 init 行只列出 stub 伺服器、沒有 skill 與 slash command；Claude Code 2.1.337 實測，單靠 `--setting-sources=` 就擋住使用者的 `CLAUDE.md`，驗收時仍用標記字句再驗一次。
+* 代價：名稱多了 `mcp__t__` 前綴（伺服器名稱取一個字母），Bedrock 允許 64 個字元的名稱，加上前綴最長 72。Claude Code 2.1.337 實測 64 個字元的名稱加上前綴可用。
+* 代價：轉接器要讀完 tool_use 區塊、`message_delta` 的 `stop_reason: tool_use` 與 result 行，並把 `is_error: true` 的 `error_max_turns`、`permission_denied` 行與合成的 `tool_result` 當成正常結束的一部分。完整的 `assistant` 行在 `content_block_stop` 之前就出現，看到它就停會切掉同一則訊息裡後面的工具呼叫（Claude Code 2.1.337 實測一則訊息兩個工具呼叫的順序如此）。
 * 代價：binary 多一個不列在 `--help` 的子指令，它的輸入只有執行資料夾裡的工具定義檔，不開任何連線埠。
 
 ### Confirmation
@@ -78,4 +78,4 @@ Claude Code 2.1.329 實測支持這個做法：工具在 Claude Code 裡叫 `mcp
 
 * 需求與驗收條件：[PRD](../PRD/2026-12-16-client-side-tools.md)。
 * Codex CLI 不需要這個做法：app-server 有原生的 `dynamicTools` 與 `item/tool/call`。但 codex-cli 0.174.0 把工具包進 code mode，歷史又可以用 `thread/inject_items` 原生重播，這兩件事要不要接受、怎麼做，列在 PRD 的〈開放問題〉，還沒定案，這份 ADR 不涵蓋。
-* 相關 issue：#30（這個功能）、#28 與 PR #32（真實的停止原因）、#31（多輪歷史原生傳給 CLI；Claude Code 的 `--input-format stream-json` 實測不會把 assistant 行放進模型的上下文，所以 tool 歷史在 Claude Code 攤平成文字）。
+* 相關 issue：#30（這個功能）、#28 與 PR #32（真實的停止原因）、#31（多輪歷史原生傳給 CLI）。tool 歷史怎麼交給 Claude Code 不在這份 ADR：PRD 用轉接器寫的 session 檔加 `--resume` 原生重播，因為 `--input-format stream-json` 實測不會把 assistant 行放進模型的上下文。
