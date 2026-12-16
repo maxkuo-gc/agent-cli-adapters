@@ -374,13 +374,13 @@ func testUnavailable(t *testing.T, s Suite) {
 }
 
 func testRejected(t *testing.T, s Suite) {
-	tool := UserText("", "Say hello.")
-	tool["toolConfig"] = map[string]any{"tools": []any{}}
+	output := UserText("", "Say hello.")
+	output["outputConfig"] = map[string]any{}
 	version2 := strings.Replace(Call(s.ModelID, UserText("", "Say hello.")), `"protocolVersion":1`, `"protocolVersion":2`, 1)
 	tests := []struct {
 		name, stdin, message string
 	}{
-		{"toolConfig", Call(s.ModelID, tool), "toolConfig is not supported"},
+		{"outputConfig", Call(s.ModelID, output), "outputConfig is not supported"},
 		{"protocolVersion 2", version2, "protocolVersion"},
 		{"foreign model ID", Call("amazon.nova-pro-v1:0", UserText("", "Say hello.")), "is not a"},
 	}
