@@ -1,6 +1,6 @@
 # 協定處理
 
-這份負責每個轉接器都一樣的部分：指令與參數、怎麼讀與檢查轉接請求、對話稿怎麼組、型號 ID 怎麼換算、事件怎麼印、錯誤種類怎麼選、子程序的環境變數與工作目錄、怎麼結束，以及 log。
+這份負責每個轉接器都一樣的部分：指令與參數、怎麼讀與檢查轉接請求、對話怎麼交給 CLI、型號 ID 怎麼換算、事件怎麼印、錯誤種類怎麼選、子程序的環境變數與工作目錄、怎麼結束，以及 log。
 
 各支 CLI 怎麼啟動、輸出怎麼讀、失敗怎麼分類，分別在 [`claude.md`](./claude.md) 與 [`codex.md`](./codex.md)；建置與發版在 [`release.md`](./release.md)。協定本身由 Floci 定義，以 Floci 文件 [`docs/services/bedrock-runtime.md`](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md#cli-backend) 的〈CLI Backend〉為準，這份只寫轉接器這一側怎麼做。InvokeModel 與 InvokeModelWithResponseStream 由 Floci 先轉成 Converse，轉接器收到的 `operation` 一樣只有 `Converse` 與 `ConverseStream`。
 
@@ -17,7 +17,7 @@
 | 停止原因 | `stop_reason` | `messageStop` 的 `stopReason`，模型為什麼停下來，值是 Bedrock Converse 的停止原因，見〈停止原因〉 |
 | 錯誤種類 | `error_kind` | `validation`、`accessDenied`、`throttling`、`timeout`、`unavailable`、`modelError`、`internal`，七種，Floci 依它對到 Bedrock 的錯誤 |
 | 系統提示 | `system_prompt` | Converse body 的 `system` 組成的文字，交給 CLI 的系統指示 |
-| 對話稿 | `transcript` | 把 Converse body 的多則訊息攤平成的一段文字，交給 CLI 當成這一輪的輸入 |
+| 歷史 | `history` | `messages` 裡最後一則以外的訊息。最後一則是這一輪的輸入 |
 | 型號 ID | `model_id` | 轉接請求的 `modelId`，Floci 從呼叫端的 URL 原樣轉來 |
 | 設定檔型號 ID | `profile_model_ids` | 轉接請求的 `profileModelIds`：`modelId` 是應用程式推論設定檔 ARN 時，設定檔裡每個型號的型號 ID，照設定檔的順序，可能重複；其他型號 ID 不帶這個欄位 |
 | CLI 型號 | `cli_model` | 轉接器換算後交給 CLI 的型號名稱 |
@@ -68,7 +68,7 @@ sequenceDiagram
     participant A as 轉接器
     participant C as CLI
     F->>A: 執行，stdin 寫入轉接請求後關閉
-    A->>A: 讀轉接請求、檢查、換算型號 ID、組對話稿
+    A->>A: 讀轉接請求、檢查、換算型號 ID、整理對話
     alt 檢查不過
         A-->>F: 錯誤事件，結束碼 1
     else 檢查通過
@@ -120,23 +120,17 @@ sequenceDiagram
 *  **`guardrailConfig` 擋下而不忽略**：忽略的話，呼叫端會以為內容有經過 guardrail 過濾。
 *  **不認得的欄位也擋下**：Bedrock 之後新增的欄位可能改變回答的意思，照收不理會讓呼叫端以為它生效了。
 
-### 對話稿怎麼組
+### 對話怎麼交給 CLI
 
-`system` 的各個 `text` 區塊用一個空行（`"\n\n"`）接起來，成為系統提示。只有一個區塊時，系統提示就是那個區塊的文字，一字不改。系統提示交給 CLI 的系統指示（各 CLI 交法見 [`claude.md`](./claude.md)、[`codex.md`](./codex.md)），不放進對話稿。沒有 `system` 時系統提示是空字串。
+`system` 的各個 `text` 區塊用一個空行（`"\n\n"`）接起來，成為系統提示。只有一個區塊時，系統提示就是那個區塊的文字，一字不改。系統提示交給 CLI 的系統指示（各 CLI 交法見 [`claude.md`](./claude.md)、[`codex.md`](./codex.md)）。沒有 `system` 時系統提示是空字串。
 
-一則訊息的多個 `text` 區塊用換行（`"\n"`）接起來。只有一則訊息時，對話稿就是那則訊息的文字，不加任何標記。兩則以上時照下面的格式，最後一則一定是 `User`：
+歷史用各 CLI 的原生格式重播：呼叫端的一則 user 或 assistant 訊息，送到模型時還是那個角色的訊息，不加任何標記或說明。Claude Code 靠歷史檔（[`claude.md`](./claude.md)〈歷史怎麼交給 Claude Code〉），Codex 靠 `thread/inject_items`（[`codex.md`](./codex.md)〈歷史怎麼交給 Codex〉）。最後一則的文字是這一輪的輸入。只有一則訊息時沒有歷史，輸入就是那則的文字，多個 `text` 區塊用換行（`"\n"`）接起來。
 
-```text
-Continue this conversation. Reply as the assistant to the last user message only.
+角色的順序不檢查，跟 Bedrock 一樣照收：連續兩則 user、連續兩則 assistant、第一則是 assistant，Converse 配 Claude 與 GPT 型號都回答（2026-11 實測）。最後一則不是 user 時擋下（〈轉接請求怎麼讀、怎麼檢查〉），Bedrock 的 Claude 型號也不收預先寫好開頭的 assistant 訊息。沒有內容的訊息，以及只有空白的 `text` 區塊，不交給 CLI。
 
-User: <第一則的文字>
+> **歷史少了一則時 CLI 不會報錯，模型照樣回答，只是忘了那一輪。** 兩份格式都沒有公開，CLI 升版時靠 `make acceptance` 的 `SendsHistoryAsMessages` 抓，它讀真的 CLI 送出的請求。
 
-Assistant: <第二則的文字>
-
-User: <最後一則的文字>
-```
-
-對話稿只從 stdin（Claude Code）或 JSON-RPC 的參數（Codex）交給 CLI，**不得（MUST NOT）** 放進指令參數：參數用 `ps` 就看得到，太長會超過作業系統的參數長度上限，以 `-` 開頭的文字還會被 CLI 當成旗標。
+對話只從 stdin、執行資料夾裡的檔案（Claude Code）或 JSON-RPC 的參數（Codex）交給 CLI，**不得（MUST NOT）** 放進指令參數：參數用 `ps` 就看得到，太長會超過作業系統的參數長度上限，以 `-` 開頭的文字還會被 CLI 當成旗標。
 
 ### 呼叫端的工具
 
@@ -190,7 +184,7 @@ User: <最後一則的文字>
 | 工具清單 | 名稱、描述、`inputSchema.json` 原樣。怎麼交見 [`claude.md`](./claude.md)〈有工具時怎麼啟動〉與 [`codex.md`](./codex.md)〈呼叫端的工具怎麼交給 Codex〉 |
 | `toolResult.content` | 一段文字：各個 `text` 原樣、`json` 用原本的 JSON 文字，中間用換行接起來。空陣列是空字串 |
 | `toolUse.input` | 原本的 JSON，key 的順序不變 |
-| 工具歷史 | 用各 CLI 的原生格式重播，不寫進對話稿 |
+| 工具歷史 | 跟文字的歷史一起重播，見〈對話怎麼交給 CLI〉 |
 
 ### 型號 ID 怎麼換算
 
@@ -353,7 +347,7 @@ stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log �
 
 已經印過 `contentBlockDelta` 之後才失敗，照樣印錯誤事件，Floci 會把它轉成串流例外。這一版不用 `timeout`：逾時由 Floci 判斷，轉接器只會收到 SIGTERM。
 
-*  **不放 CLI 的原始輸出**：錯誤訊息只用上面的固定句子，**不得（MUST NOT）** 夾帶 CLI 的 stderr 或錯誤原文。Floci 會把錯誤訊息回給呼叫端，原文裡有 request id、內部網址，甚至對話稿的片段。
+*  **不放 CLI 的原始輸出**：錯誤訊息只用上面的固定句子，**不得（MUST NOT）** 夾帶 CLI 的 stderr 或錯誤原文。Floci 會把錯誤訊息回給呼叫端，原文裡有 request id、內部網址，甚至對話的片段。
 *  **只比對失敗的輸出**：分類只看 CLI 回報失敗時的訊息與代碼，不看成功的回答。回答裡出現「429」「usage limit」不代表額度用完。
 
 ### 子程序的環境變數
@@ -364,6 +358,7 @@ CLI 的環境變數從空的開始組，只放下表的變數，不從轉接器�
 |---|---|
 | `PATH`、`HOME`、`USER`、`LOGNAME`、`LANG`、`TMPDIR`、`TZ`，以及 `LC_` 開頭的 | 轉接器自己的環境，有才放 |
 | `CLAUDE_CONFIG_DIR` | `--claude-config-dir`，只給 `claude` |
+| `DISABLE_AUTO_COMPACT` | 固定是 `1`，只給 `claude`，而且只在有歷史時，見 [`claude.md`](./claude.md)〈歷史怎麼交給 Claude Code〉 |
 | `CODEX_HOME` | `--codex-home` 或預設的 `$HOME/.codex`，只給 `codex` |
 
 > **`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 這類變數不能傳給 CLI：環境裡有它們時，CLI 會改用 API key 照用量計費，而不是用訂閱，而且回答照常成功，不會有任何提示。** 從 Floci 執行時這些變數本來就不在（Floci 也用放行清單），但直接執行轉接器時可能在。
@@ -409,7 +404,7 @@ Floci 在轉接器沒有印錯誤事件就失敗時（非 0 結束、輸出不�
 | `cli_finished` | debug | `cli`、`duration_ms`、`input_tokens`、`output_tokens` |
 | `run_dir_remove_failed` | warn | `error` |
 
-log **不得（MUST NOT）** 記系統提示、對話稿、訊息內容與憑證：Floci 會把 stderr 的尾端原樣回給呼叫端。
+log **不得（MUST NOT）** 記系統提示、訊息內容與憑證：Floci 會把 stderr 的尾端原樣回給呼叫端。
 
 CLI 的 stderr 一律收進記憶體（只留最後 64 KiB），只拿來分類失敗（[`claude.md`](./claude.md)〈失敗怎麼分類〉），不寫進轉接器的 stderr。`--debug` 時另外原樣轉到轉接器的 stderr，這是使用者自己開的除錯模式，不受上一條限制。
 

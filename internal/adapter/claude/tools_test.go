@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -145,83 +144,5 @@ func TestToolArgumentsAndFiles(t *testing.T) {
 	wantTools := `[{"name":"get_weather","description":"Weather","inputSchema":{"properties":{"city":{"type":"string"}},"type":"object"}},{"name":"now","description":"","inputSchema":{"type":"object"}}]`
 	if got := readFile(t, filepath.Join(r.Home, "tools.json")); got != wantTools {
 		t.Errorf("tools.json = %s, want %s", got, wantTools)
-	}
-}
-
-func TestToolHistory(t *testing.T) {
-	history := []string{
-		`{"role":"user","content":[{"text":"Weather in Taipei and Tokyo?"}]}`,
-		`{"role":"assistant","content":[{"text":" "},{"toolUse":{"toolUseId":"a1","name":"get_weather","input":{"city":"Taipei"}}},{"toolUse":{"toolUseId":"a2","name":"get_weather","input":{"city":"Tokyo"}}}]}`,
-	}
-	results := `{"toolResult":{"toolUseId":"a1","content":[{"text":"25C"},{"json":{"humidity":60}}]}},{"toolResult":{"toolUseId":"a2","status":"error","content":[]}}`
-	text := func(s string) any { return map[string]any{"type": "text", "text": s} }
-	use := func(id, city string) any {
-		return map[string]any{"type": "tool_use", "id": id, "name": "mcp__t__get_weather", "input": map[string]any{"city": city}}
-	}
-	type row struct {
-		role    string
-		virtual bool
-		content []any
-	}
-	start := []row{{"user", false, []any{text("Weather in Taipei and Tokyo?")}}, {"assistant", false, []any{use("a1", "Taipei"), use("a2", "Tokyo")}}}
-	answered := row{"user", false, []any{
-		map[string]any{"type": "tool_result", "tool_use_id": "a1", "content": "25C\n{\"humidity\":60}"},
-		map[string]any{"type": "tool_result", "tool_use_id": "a2", "content": "", "is_error": true},
-	}}
-	virtual := row{"assistant", true, []any{text(".")}}
-	tests := []struct {
-		name, stdin string
-		messages    []string
-		want        []row
-	}{
-		{"results only", `{"type":"user","message":{"role":"user","content":[]}}`,
-			append(slices.Clone(history), `{"role":"user","content":[`+results+`]}`),
-			append(slices.Clone(start), answered, virtual)},
-		{"results and text", `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Which is warmer?"}]}}`,
-			append(slices.Clone(history), `{"role":"user","content":[`+results+`,{"text":"Which is warmer?"}]}`),
-			append(slices.Clone(start), answered, virtual)},
-		{"a later question", `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Thanks. And Paris?"}]}}`,
-			append(slices.Clone(history), `{"role":"user","content":[{"text":"Here you go."},`+results+`]}`, `{"role":"assistant","content":[{"text":"Taipei."}]}`, `{"role":"user","content":[{"text":"Thanks. And Paris?"}]}`),
-			append(slices.Clone(start), row{"user", false, append(slices.Clone(answered.content), text("Here you go."))}, row{"assistant", false, []any{text("Taipei.")}})},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := runTools(t, "one", toolBody("", tt.messages...))
-			if r.Code != 0 {
-				t.Fatalf("exit code %d, stdout:\n%s", r.Code, r.Stdout)
-			}
-			if got := readFile(t, filepath.Join(r.Home, "stdin")); got != tt.stdin+"\n" {
-				t.Errorf("stdin = %s, want %s", got, tt.stdin)
-			}
-			argv := strings.Split(strings.TrimSpace(readFile(t, filepath.Join(r.Home, "argv"))), "\n")
-			i := slices.Index(argv, "--resume")
-			if i < 0 || !filepath.IsAbs(argv[i+1]) || !slices.Contains(argv, "--input-format") {
-				t.Errorf("argv = %q, want --input-format and --resume with an absolute path", argv)
-			}
-			var got []row
-			parent := ""
-			for _, line := range strings.Split(strings.TrimSpace(readFile(t, filepath.Join(r.Home, "history.jsonl"))), "\n") {
-				var l struct {
-					ParentUUID *string
-					Type, UUID string
-					IsVirtual  bool
-					Message    struct {
-						Role    string
-						Content []any
-					}
-				}
-				if err := json.Unmarshal([]byte(line), &l); err != nil {
-					t.Fatal(err)
-				}
-				if (parent == "") != (l.ParentUUID == nil) || (l.ParentUUID != nil && *l.ParentUUID != parent) || len(l.UUID) != 36 || l.Type != l.Message.Role {
-					t.Errorf("line does not follow %q: %s", parent, line)
-				}
-				parent = l.UUID
-				got = append(got, row{l.Message.Role, l.IsVirtual, l.Message.Content})
-			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("history =\n%v\nwant\n%v", got, tt.want)
-			}
-		})
 	}
 }
