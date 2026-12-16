@@ -37,7 +37,7 @@
 | `--setting-sources=` | 不讀任何層級的 `settings.json` |
 | `--strict-mcp-config`、`--safe-mode` | 不載入使用者設定的 MCP 伺服器與 plugin |
 | `--disable-slash-commands`、`--no-chrome` | 不啟用 slash command 與瀏覽器整合 |
-| `--permission-mode dontAsk` | 不在執行中詢問權限；沒有工具時不會用到，避免卡在等待輸入 |
+| `--permission-mode dontAsk` | 不在執行中詢問權限，直接拒絕。沒有工具時不會用到；有呼叫端的工具時，是它在呼叫送到工具伺服器之前擋下來 `[待實作: 2026-12-16-client-side-tools]` |
 | `--no-session-persistence` | 不把這次對話存進 Claude Code 的對話紀錄 |
 | `--output-format stream-json --verbose --include-partial-messages` | 逐段輸出回答，見〈輸出怎麼讀〉 |
 | `--max-turns 1` | 只跑一回合 |
@@ -45,7 +45,71 @@
 *  **系統提示檔每次都寫**：沒有系統提示時寫一個空的 `system.txt`。不給 `--system-prompt-file` 的話，`claude` 會用它自己寫程式用的系統提示，回答會像一個 coding agent。空檔案不會讓它退回那份系統提示：Claude Code 2.1.337 實測，空檔與一句 `You are a helpful assistant.` 的回答都只自稱是 Claude、說自己沒有工具，結束碼 0。
 *  **登入**：用 Claude Code 自己的登入，macOS 是鑰匙圈，轉接器不讀也不傳 token。`--claude-config-dir` 有給時設成子程序的 `CLAUDE_CONFIG_DIR`。
 
-> **用使用者自己的 `~/.claude` 時，`--safe-mode`、`--setting-sources=`、`--strict-mcp-config` 是唯一擋住使用者 MCP 伺服器與 plugin 的東西：少了任何一個，使用者的工具就可能出現在送給模型的請求裡，回答照常成功，不會有任何錯誤。** 這三個旗標擋不擋得住使用者設定的 MCP 伺服器，只在空的設定資料夾實測過，用有 MCP 伺服器的 `~/.claude` 還沒驗證（未驗證）；驗證方式同 [`codex.md`](./codex.md)〈關掉使用者的 MCP 伺服器〉的標記檔做法，列在驗收步驟裡。
+> **沒有呼叫端的工具、用使用者自己的 `~/.claude` 時，`--safe-mode`、`--setting-sources=`、`--strict-mcp-config` 是唯一擋住使用者 MCP 伺服器與 plugin 的東西：少了任何一個，使用者的工具就可能出現在送給模型的請求裡，回答照常成功，不會有任何錯誤。** 這三個旗標擋不擋得住使用者設定的 MCP 伺服器，只在空的設定資料夾實測過，用有 MCP 伺服器的 `~/.claude` 還沒驗證（未驗證）；驗證方式同 [`codex.md`](./codex.md)〈關掉使用者的 MCP 伺服器〉的標記檔做法，列在驗收步驟裡。
+
+### 有工具時怎麼啟動 `[待實作: 2026-12-16-client-side-tools]`
+
+Converse body 有 `toolConfig` 時，`claude` 的參數有兩處不同，其他照〈怎麼啟動 claude〉：
+
+| 參數 | 沒有工具時 | 有工具時 |
+|---|---|---|
+| `--safe-mode` | 有 | **沒有**：帶著它時 `--mcp-config` 的伺服器不會啟動（Claude Code 2.1.329 實測） |
+| `--mcp-config <執行資料夾>/mcp.json` | 沒有 | 有 |
+
+工具由轉接器自帶的 stub MCP 伺服器宣告（[ADR-0002](../adr/0002-claude-code-tools-through-stub-mcp-server.md)），Claude Code 照 `mcp.json` 啟動它，跟 `claude` 在同一個程序群組，一起結束：
+
+```json
+{"mcpServers": {"t": {"command": "<轉接器執行檔的絕對路徑>", "args": ["mcp-tools", "<執行資料夾>/tools.json"]}}}
+```
+
+`tools.json` 是 `[{"name", "description", "inputSchema"}]`，沒有描述時 `description` 是空字串。工具在 Claude Code 裡叫 `mcp__t__<name>`，系統提示與歷史檔裡也用這個名稱；64 個字元的名稱加上前綴照樣可用（Claude Code 2.1.337 實測，第一輪與歷史檔都量過）。
+
+`mcp-tools` 從 stdin 一行一則讀 JSON-RPC，stdin 關閉就以結束碼 0 結束。`tools.json` 讀不到或解析失敗時以結束碼 1 結束，Claude Code 的 init 行就會顯示沒有連上。
+
+| 收到 | 回應 |
+|---|---|
+| `initialize` | 對方送來的 `protocolVersion`、`tools` 能力、伺服器名稱與版本號 |
+| `tools/list` | 全部的工具：`name`、`description`、`inputSchema`，照 `toolConfig` 原樣 |
+| `ping` | 空物件 |
+| `tools/call` | **不回應**。`--permission-mode dontAsk` 在呼叫送出前就拒絕，實測伺服器沒有收到過 |
+| 其他請求 | 錯誤 `-32601` |
+| 通知 | 不理會 |
+
+> **拿掉 `--safe-mode` 之後，擋住使用者設定的是 `--setting-sources=`、`--strict-mcp-config`、`--tools ""` 與 `--disable-slash-commands`。** Claude Code 2.1.337 實測：`--setting-sources=` 單獨就擋住使用者的 `CLAUDE.md`（對照組不帶它時讀得到），init 行只列出伺服器 `t`。
+
+init 行（`type` 是 `system`、`subtype` 是 `init`）的 `mcp_servers` 裡，`t` 不在或 `status` 不是 `connected` 時，回 `internal`：`agent-cli-adapters could not start its tool server for Claude Code.`，結束。不結束的話，模型看不到任何工具，會當成沒有工具來回答。伺服器晚 3 秒才啟動時，Claude Code 會等它（2.1.337 實測）。
+
+### 工具歷史怎麼交給 Claude Code `[待實作: 2026-12-16-client-side-tools]`
+
+`messages` 有工具歷史時，不從 stdin 交對話稿，改成在執行資料夾寫一份 `history.jsonl`，`claude` 多加 `--input-format stream-json --resume <執行資料夾>/history.jsonl`（絕對路徑）。Claude Code 把檔案裡的訊息當成自己經歷過的對話，原樣送給模型。有 `toolConfig` 但沒有工具歷史時，照舊用對話稿。
+
+檔案一行一則訊息：
+
+```json
+{"parentUuid": null, "isSidechain": false, "type": "user", "uuid": "<v4>", "timestamp": "2026-12-16T12:00:00.000Z", "sessionId": "<v4>", "cwd": "<執行資料夾>", "message": {"role": "user", "content": [{"type": "text", "text": "Weather in Taipei?"}]}}
+```
+
+| 欄位 | 寫什麼 |
+|---|---|
+| `parentUuid` | 第一行是 `null`，之後是上一行的 `uuid` |
+| `type`、`message.role` | `user` 或 `assistant` |
+| `sessionId` | 整份檔案同一個 |
+| `message` | assistant 訊息另外有 `type: "message"`、`model`（CLI 型號）、`usage: {"input_tokens": 0, "output_tokens": 0}` |
+| `message.content` | `text` 是 `{"type": "text", "text"}`，只有空白的不寫；`toolUse` 是 `{"type": "tool_use", "id", "name", "input"}`；`toolResult` 是 `{"type": "tool_result", "tool_use_id", "content"}`，`content` 是一段文字，`status` 是 `error` 時加 `"is_error": true`。照原本的順序，但 user 訊息的 `tool_result` 排在文字前面：Anthropic 的 API 要求這樣。一個區塊都沒有的訊息整行不寫 |
+
+最後一則 user 訊息分兩邊放：
+
+| 最後一則 | 歷史檔 | stdin |
+|---|---|---|
+| 有 `toolResult` | 寫到這一則的 `tool_result`（不含文字）為止，後面再加一行 assistant：`content` 是 `[{"type": "text", "text": "."}]`，最外層有 `"isVirtual": true` | 這一則的文字，沒有文字時 `content` 是空陣列 |
+| 只有文字 | 寫到前一則為止 | 這一則的文字 |
+
+stdin 是一行 `{"type": "user", "message": {"role": "user", "content": [...]}}`，寫完就關閉。
+
+*  **`isVirtual` 那一行不會送給模型**：沒有它時，Claude Code 看到歷史停在工具結果，會自己多補一則 assistant 訊息 `No response requested.`，模型會看到。
+*  **工具結果不能從 stdin 交**：Claude Code 載入歷史時，會把沒有結果的 `tool_use` 當成被中斷，stdin 送來的結果不算數，模型會重新呼叫工具（2.1.329 實測）。
+*  **`--no-session-persistence` 不能拿掉**：有它時 Claude Code 只讀歷史檔不寫；實測檔案沒有被改，使用者的 `~/.claude/projects` 也沒有多出東西（2.1.337）。
+*  **這個格式沒有公開**，升版可能改掉。2.1.337 實測必要的只有 `parentUuid`、`type`、`uuid`、`message` 的 `role` 與 `content`，其他欄位照 Claude Code 自己寫的樣子補上。格式失效時模型讀不到工具結果，`make acceptance` 的工具迴圈會失敗。
 
 ### 輸出怎麼讀
 
@@ -56,10 +120,15 @@ stdout 一行一個 JSON，依 `type` 處理：
 | `stream_event`，`event.type` 是 `content_block_delta`、`event.delta.type` 是 `text_delta` | 把 `event.delta.text` 印成一個 `contentBlockDelta` |
 | `stream_event`，`event.type` 是 `message_delta`、`event.delta.stop_reason` 不是 `null` | 不印，記下 `stop_reason`，有好幾則時用最後一則（〈停止原因怎麼換算〉） |
 | 其他 `stream_event` | 不印。包括 `message_start`、`content_block_start`、`content_block_stop`、`message_stop`，以及 `delta.type` 是 `thinking_delta`、`signature_delta` 的 `content_block_delta` |
+| `stream_event`，`event.type` 是 `content_block_start`、`content_block.type` 是 `tool_use` `[待實作: 2026-12-16-client-side-tools]` | 印 `contentBlockStart`：`toolUseId` 是 `content_block.id`，`name` 是去掉 `mcp__t__` 的名稱。名稱不是呼叫端的工具時回 `modelError`（[`protocol.md`](./protocol.md)〈錯誤種類怎麼選〉），結束 |
+| 工具區塊裡的 `content_block_delta`，`delta.type` 是 `input_json_delta` `[待實作: 2026-12-16-client-side-tools]` | `partial_json` 不是空字串就印成一段參數 |
+| 工具區塊的 `content_block_stop` `[待實作: 2026-12-16-client-side-tools]` | 一段參數都沒印過就先印 `{}`，再印 `contentBlockStop` |
+| 印過工具區塊之後，`message_delta` 的 `stop_reason` 是 `tool_use` `[待實作: 2026-12-16-client-side-tools]` | 印 `messageStop`。之後只等 `result` 行，其他的行都不看 |
+| 已經因為 `tool_use` 印過 `messageStop` 之後的 `result`，不管 `is_error` `[待實作: 2026-12-16-client-side-tools]` | 印 `metadata` 的用量，結束。這時的 result 行是 `is_error: true`、`subtype: error_max_turns`，是 `--max-turns 1` 的正常結果，沒有多呼叫一次模型（2.1.329 與 2.1.337 實測）。模型的回應在 `message_delta` 就完整了，所以這一行說什麼都不改變結果。stdout 先關閉時不印 `metadata`，照樣算成功 |
 | `rate_limit_event` | 記下 `rate_limit_info.status` 與 `resetsAt`，失敗時判斷額度用（〈失敗怎麼分類〉） |
 | `result`，`is_error` 是 false | 印 `messageStop`（`stopReason` 見〈停止原因怎麼換算〉），再印 `metadata` 的用量，結束。前面一段文字都沒印過、`result` 卻有文字時，先把 `result` 印成一個 `contentBlockDelta` |
 | `result`，`is_error` 是 true | 照〈失敗怎麼分類〉印錯誤事件，結束 |
-| `assistant`、`user`、`system`，或其他 `type` | 不印；完整的 assistant 訊息已經逐段印過 |
+| `assistant`、`user`、`system`，或其他 `type` | 不印；完整的 assistant 訊息已經逐段印過。有工具時也不能看到 `assistant` 行就結束：它在 `content_block_stop` 之前就出現，後面可能還有別的工具區塊 `[待實作: 2026-12-16-client-side-tools]` |
 | 不是合法 JSON | 跳過這一行，記一筆 `cli_output_unparsable`。是 JSON 但有欄位型別不對時不跳過，其他欄位照用 |
 
 用量從 result 行的 `usage` 算：
@@ -87,11 +156,11 @@ stdout 一行一個 JSON，依 `type` 處理：
 | 沒有 `message_delta`，或 `stop_reason` 一直是 `null` | `end_turn` | 見 [`protocol.md`](./protocol.md)〈停止原因〉 |
 | 其他值，例如 `pause_turn` | `end_turn`，記一筆 `cli_stop_reason_unmapped` | `pause_turn` 只在用 server tool 時出現，轉接器關掉了所有工具 |
 
-這張表只在假的 CLI 上驗證過（未驗證：沒有對真的 Claude Code 抓過 `end_turn` 以外的值）。目前實際上只會看到其中幾個：
+這張表除了 `end_turn`、`tool_use` 與 `max_tokens`，只在假的 CLI 上驗證過。目前實際上只會看到其中幾個：
 
-*  **`tool_use` 不會出現**：轉接器用 `--tools ""` 關掉所有工具，模型沒有工具可以呼叫。
+*  **`tool_use` 只在有呼叫端的工具時出現**：轉接器用 `--tools ""` 關掉 Claude Code 自己的工具。 `[待實作: 2026-12-16-client-side-tools]`
 *  **`stop_sequence` 不會出現**：Claude Code 沒有參數可以交停止字串，`inferenceConfig.stopSequences` 照收不用。
-*  **`max_tokens` 可能變成失敗**：輸出長度上限由 Claude Code 自己設，到了上限時 Claude Code 是照常結束、帶 `max_tokens`，還是 result 行 `is_error` 為 true（未驗證）。是後者時轉接器照〈失敗怎麼分類〉印錯誤事件。
+*  **到了輸出長度上限是失敗，不是 `max_tokens`**：Claude Code 2.1.337 實測（用環境變數把上限設成 60 個 token），`message_delta` 帶 `max_tokens`，但 Claude Code 會自己接著重試，共 4 次，最後 result 行 `is_error` 為 true。呼叫端先收到部分文字，再收到 `modelError`。
 
 ### 失敗怎麼分類
 
