@@ -121,22 +121,26 @@ make acceptance
 
 ## 4. 在容器裡跑一次
 
-改了 `docker/Dockerfile`、換了 CLI 的版本，或 Floci 的 image 有變時做這一節。平台各跑一次：macOS（Apple 晶片）用 Podman、x86_64 用 Docker Desktop 或 Linux 的 Docker Engine，指令把 `docker` 換成 `podman` 即可，只有 `FLOCI_IMAGE` 這個 build 引數在 Podman 上要寫成 `localhost/floci-cli-backend`。
+改了 `docker/Dockerfile`、換了 CLI 的版本，或 Floci 的 image 有變時做這一節。平台各跑一次：macOS（Apple 晶片）用 Podman、x86_64 用 Docker Desktop 或 Linux 的 Docker Engine，指令把 `docker` 換成 `podman` 即可。
 
-1. 照 [`../guide/guide-container.md`](../guide/guide-container.md) 第 1、2 節 build 兩個 image，第 2 節的三行版本都要印得出來。
+驗收腳本在主機上跑，經過 4566 呼叫容器。Floci 官方的原生版 image 沒有 Python、`find`、`ps`，所以下面的檢查都不依賴容器裡的工具，原生版與 JVM 版都能照做。
 
-2. 確認 image 的檔案系統裡沒有任何登入資料（最後一階段只有 `COPY`，各層只有三支執行檔與空的登入資料夾）：
+1. 照 [`../guide/guide-container.md`](../guide/guide-container.md) 第 2 節用官方的 image build，三行版本都要印得出來。改了 `docker/Dockerfile` 時，JVM 版也 build 一個（指南第 1 節），兩種各跑一次。
+
+2. 確認 image 裡沒有任何登入資料：
 
    ```bash
-   docker run --rm --entrypoint /bin/sh floci-cli -c 'find / -xdev \( -name .credentials.json -o -name auth.json \) 2>/dev/null | wc -l'
+   docker create --name floci-files floci-cli
+   docker export floci-files | tar -tf - | grep -cE '(^|/)(\.credentials|auth)\.json$'
+   docker rm -v floci-files
    ```
 
-   輸出 `0` 才算通過。
+   中間那行輸出 `0` 才算通過。
 
-3. 用新的 volume 啟動（照指南第 3 節），還沒登入時從容器裡呼叫。Floci 的 image 本身有 Python 與 boto3，驗收腳本可以直接在容器裡跑：
+3. 用新的 volume 啟動（照指南第 3 節），還沒登入時先呼叫一次：
 
    ```bash
-   docker exec -i floci python3 - --model-id us.anthropic.claude-sonnet-5-5-v1:0 < scripts/acceptance/floci-converse.py
+   scripts/acceptance/floci-converse.py --model-id us.anthropic.claude-sonnet-5-5-v1:0
    ```
 
    要看到 `AccessDeniedException`，訊息含 `CLAUDE_CONFIG_DIR=/app/cli-logins/claude claude auth login`。
@@ -149,19 +153,26 @@ make acceptance
 
    只會列出 `volume floci-cli-logins /app/cli-logins`，以及 Floci 自己的 `/app/data`。
 
-5. 照指南第 4 節登入兩支 CLI，再跑一次第 3 步的指令：六行都是 `ok`。改成 Codex 的 `CLI_ARGS` 重建容器後，用 `--model-id openai.gpt-6-sol` 再跑一次。
+5. 照指南第 4 節登入兩支 CLI，再跑兩支腳本，每一行都要是 `ok`：
 
-6. `docker rm -f floci`，用同一個 volume 重新啟動，不登入直接跑第 3 步：六行都是 `ok`。
+   ```bash
+   scripts/acceptance/floci-converse.py --model-id us.anthropic.claude-sonnet-5-5-v1:0
+   scripts/acceptance/floci-agents.py --model-id us.anthropic.claude-sonnet-5-5-v1:0
+   ```
+
+   改成 Codex 的 `CLI_ARGS` 重建容器後，用 `--model-id openai.gpt-6-sol` 再跑一次。
+
+6. `docker rm -f floci`，用同一個 volume 重新啟動，不登入直接跑第 5 步：每一行都是 `ok`。
 
 7. 逾時：用 `-e FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_REQUEST_TIMEOUT_SECONDS=2` 重建容器，加 `--expect-timeout` 跑驗收腳本：
 
    ```bash
-   docker exec -i floci python3 - --model-id us.anthropic.claude-sonnet-5-5-v1:0 --expect-timeout < scripts/acceptance/floci-converse.py
+   scripts/acceptance/floci-converse.py --model-id us.anthropic.claude-sonnet-5-5-v1:0 --expect-timeout
    ```
 
-   印出 `timeout: ok (ModelTimeoutException after ...)` 才算通過。5 秒後 `docker exec floci sh -c 'ps -eo comm | grep -c -E "^(claude|codex)$"'` 印出 `0`。
+   印出 `timeout: ok (ModelTimeoutException after ...)` 才算通過。5 秒後 `docker top floci | grep -cE 'claude|codex'` 印出 `0`。
 
-   **不要用第 3 步的指令驗逾時**：那幾個請求很短，常常 2 秒內就回答完，沒有觸發逾時也照樣六行 `ok`，等於什麼都沒驗。`--expect-timeout` 改請模型寫一篇 600 字的故事，一定超過 2 秒。macOS 的 Podman 上，三次都在約 3 秒時拿到 `ModelTimeoutException`；同樣的設定跑第 3 步的指令，兩次裡有一次第一個請求在 2 秒內就完成了。
+   **不要用第 5 步的指令驗逾時**：那幾個請求很短，常常 2 秒內就回答完，沒有觸發逾時也照樣每行 `ok`，等於什麼都沒驗。`--expect-timeout` 改請模型寫一篇 600 字的故事，一定超過 2 秒。macOS 的 Podman 上，三次都在約 3 秒時拿到 `ModelTimeoutException`；同樣的設定跑一般的檢查，兩次裡有一次第一個請求在 2 秒內就完成了。
 
 ---
 
