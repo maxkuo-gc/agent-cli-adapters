@@ -1,34 +1,42 @@
 package claude
 
-// knownModels are the CLI model names a Claude model ID maps to without a
-// --model-map rule: the models Claude Code serves, by the name CLIModel
-// derives from their Bedrock model ID. A retired or unknown model is left out
-// on purpose, so its requests fail instead of being answered by another model
-// without the caller knowing. Update this list when Anthropic releases or
-// retires a model: https://platform.claude.com/docs/en/about-claude/models/overview
-var knownModels = map[string]bool{
-	"claude-fable-5-2":          true,
-	"claude-fable-5-1":          true,
-	"claude-fable-5":            true,
-	"claude-mythos-5-2":         true,
-	"claude-mythos-5-1":         true,
-	"claude-mythos-5":           true,
-	"claude-opus-5-5":           true,
-	"claude-opus-5":             true,
-	"claude-opus-4-8":           true,
-	"claude-opus-4-7":           true,
-	"claude-opus-4-6":           true,
-	"claude-opus-4-5":           true,
-	"claude-opus-4-5-20251101":  true,
-	"claude-sonnet-5-5":         true,
-	"claude-sonnet-5":           true,
-	"claude-sonnet-4-6":         true,
-	"claude-haiku-5-5":          true,
-	"claude-haiku-4-5":          true,
-	"claude-haiku-4-5-20251001": true,
+import "strings"
+
+// retiredModels and retiredFamilies name the Claude models Anthropic has
+// retired, by the name CLIModel derives from their model ID. They need a
+// --model-map rule, --default-model or --model. Passing them on is not safe:
+// claude 2.1.337 rejects claude-sonnet-4-5, but answers claude-opus-4-1 with
+// claude-opus-5-5 and reports no error.
+//
+// Any other name goes to Claude Code, so a model released after this version
+// works, and a name Claude Code does not know fails there. Add a model here
+// when Anthropic retires it:
+// https://platform.claude.com/docs/en/about-claude/model-deprecations
+var retiredModels = map[string]bool{
+	"claude-sonnet-4-5":          true,
+	"claude-sonnet-4-5-20250929": true,
+	"claude-opus-4-1":            true,
+	"claude-opus-4-1-20250805":   true,
+	"claude-opus-4":              true,
+	"claude-opus-4-0":            true,
+	"claude-opus-4-20250514":     true,
+	"claude-sonnet-4":            true,
+	"claude-sonnet-4-0":          true,
+	"claude-sonnet-4-20250514":   true,
 }
 
-// KnownModel reports whether name is a model Claude Code serves.
-func (a *Adapter) KnownModel(name string) bool {
-	return knownModels[name]
+// retiredFamilies are name prefixes of which every model is retired.
+var retiredFamilies = []string{"claude-3-", "claude-2", "claude-instant"}
+
+// RetiredModel reports whether Anthropic has retired the model name names.
+func (a *Adapter) RetiredModel(name string) bool {
+	if retiredModels[name] {
+		return true
+	}
+	for _, family := range retiredFamilies {
+		if strings.HasPrefix(name, family) {
+			return true
+		}
+	}
+	return false
 }

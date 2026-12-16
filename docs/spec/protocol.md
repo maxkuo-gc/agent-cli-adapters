@@ -136,14 +136,14 @@ User: <最後一則的文字>
 |---|---|---|
 | 1 | `--model` | 有給就用，不看型號 ID |
 | 2 | `--model-map` 的規則 | 見〈對照規則怎麼比對〉 |
-| 3 | 內建的換算 | 型號 ID 換算得出這個轉接器家族的名稱，而且這個名稱在內建清單裡，見〈內建的換算〉 |
+| 3 | 內建的換算 | 型號 ID 換算得出這個轉接器家族的名稱，而且不是已退役的型號，見〈內建的換算〉 |
 | 4 | `--default-model` | 有給就用 |
 
 四個都對不上時印 `validation` 錯誤，**不得（MUST NOT）** 啟動 CLI，也**不得（MUST NOT）** 自己挑一個相近的型號回答：呼叫端指定了型號，換成另一個型號回答而不說，呼叫端無從得知答案出自哪個型號。要換的人自己加 `--model-map` 規則或 `--default-model`。錯誤訊息：
 
 | 情況 | 訊息 |
 |---|---|
-| 型號 ID 換算得出 Claude 的名稱，但不在內建清單（已退役或不認得的型號；只有 `claude`） | `Model ID <型號 ID> does not name a current Claude model. Map it with --model-map, or start the adapter with --default-model or --model.` |
+| 型號 ID 換算得出 Claude 的名稱，但那個型號已經退役（只有 `claude`） | `Model ID <型號 ID> names a retired Claude model. Map it with --model-map, or start the adapter with --default-model or --model.` |
 | 型號 ID 不是這個家族的寫法 | `Model ID <型號 ID> is not a <Claude\|Codex> model. Use a <Claude\|Codex> model ID, map it with --model-map, or start the adapter with --default-model or --model.` |
 
 *  **換成別的型號都記 log**：用的 CLI 型號跟型號 ID 換算出來的名稱不同時（第 2、4 步，或型號 ID 根本換算不出名稱），記一筆 warn 的 `model_substituted`（〈log 寫什麼〉）。內建換算出來的名稱就是型號 ID 指的型號，不記。`--model`（第 1 步）是操作者明確指定每個請求都用的型號，也不記：每個請求記一筆只是雜訊，而 Floci 只保留 stderr 最後 8 KiB。
@@ -161,8 +161,8 @@ User: <最後一則的文字>
 ```
 
 *  key 以 `*` 結尾時是前綴規則，其他是完全相同才算的規則。`*` 只能出現在最後；只有 `*` 的 key 等於對所有型號 ID 生效，用 `--default-model` 或 `--model`，不收。
-*  每條 key 跟兩種寫法的型號 ID 比：收到的原文，以及去掉 ARN 前綴（只取最後一個 `/` 之後）再去掉跨區前綴之後的寫法。跨區前綴只認 Bedrock 跨區推論設定檔用的 `us.`、`us-gov.`、`eu.`、`apac.`、`jp.`、`au.`、`ca.`、`global.`：清單是封閉的，不然 `openai.` 這類廠商前綴會被當成跨區前綴去掉。所以 `anthropic.claude-sonnet-4-5-20250929-v1:0` 這條規則也對得上 `us.anthropic.claude-sonnet-4-5-20250929-v1:0` 與它的推論設定檔 ARN。
-*  **完全相同的規則優先於任何前綴規則；前綴規則之間取最長的**。所以一條寬的前綴規則可以兜底，個別的型號 ID 再用完全相同的規則改寫。
+*  每條 key 依序跟三種寫法的型號 ID 比：收到的原文、去掉 ARN 前綴（只取最後一個 `/` 之後）、再去掉跨區前綴。跨區前綴只認 Bedrock 跨區推論設定檔用的 `us.`、`us-gov.`、`eu.`、`apac.`、`jp.`、`au.`、`ca.`、`global.`：清單是封閉的，不然 `openai.` 這類廠商前綴會被當成跨區前綴去掉。所以 `anthropic.claude-sonnet-4-5-20250929-v1:0` 這條規則也對得上 `us.anthropic.claude-sonnet-4-5-20250929-v1:0` 與它的推論設定檔 ARN；寫成 `us.anthropic.…` 的規則只對得上 `us.` 的型號 ID 與它的 ARN，對不上其他地區的。
+*  **完全相同的規則優先於任何前綴規則；前綴規則之間取最長的，一樣長時取先對上的寫法（順序同上一條）**。所以一條寬的前綴規則可以兜底，個別的型號 ID 再用完全相同的規則改寫。
 *  比對分大小寫。
 *  應用程式推論設定檔的 ARN（`application-inference-profile/<亂數 ID>`）裡沒有型號名稱，內建的換算換不出來，可以用整個 ARN 或 `<亂數 ID>` 寫一條規則。
 
@@ -171,7 +171,7 @@ User: <最後一則的文字>
 1. 型號 ID 是 ARN（以 `arn:` 開頭）時，只取最後一個 `/` 之後的部分。例如 `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-5-5` 取成 `us.anthropic.claude-sonnet-5-5`。
 2. 去掉接在廠商前綴前面的跨區前綴：一段小寫英數字與 `-`，以 `.` 結尾，而且後面緊接著廠商前綴，例如 `us.`、`eu.`、`apac.`、`global.`。
 3. 照下表換算出名稱。
-4. `claude` 子指令再查內建清單，名稱不在清單裡就算沒對上。`codex` 沒有清單，換算得出名稱就算對上。
+4. `claude` 子指令再查退役清單，名稱在清單裡就算沒對上。`codex` 沒有清單，換算得出名稱就算對上。
 
 | 子指令 | 型號 ID 的寫法 | 名稱 | 例子 |
 |---|---|---|---|
@@ -181,18 +181,16 @@ User: <最後一則的文字>
 
 換算出的名稱要符合 `^[a-z0-9][a-z0-9.-]*$`，而且對 `claude` 子指令要以 `claude-` 開頭，不然就是「不是這個家族的寫法」。
 
-`claude` 的內建清單是 Claude Code 目前提供的型號，名稱照原樣交給 Claude Code：
+`claude` 的退役清單是 [Anthropic 已經退役的型號](https://platform.claude.com/docs/en/about-claude/model-deprecations)：
 
 | 系列 | 名稱 |
 |---|---|
-| Fable | `claude-fable-5-2`、`claude-fable-5-1`、`claude-fable-5` |
-| Mythos | `claude-mythos-5-2`、`claude-mythos-5-1`、`claude-mythos-5` |
-| Opus | `claude-opus-5-5`、`claude-opus-5`、`claude-opus-4-8`、`claude-opus-4-7`、`claude-opus-4-6`、`claude-opus-4-5`、`claude-opus-4-5-20251101` |
-| Sonnet | `claude-sonnet-5-5`、`claude-sonnet-5`、`claude-sonnet-4-6` |
-| Haiku | `claude-haiku-5-5`、`claude-haiku-4-5`、`claude-haiku-4-5-20251001` |
+| Sonnet | `claude-sonnet-4-5`、`claude-sonnet-4-5-20250929`、`claude-sonnet-4`、`claude-sonnet-4-0`、`claude-sonnet-4-20250514` |
+| Opus | `claude-opus-4-1`、`claude-opus-4-1-20250805`、`claude-opus-4`、`claude-opus-4-0`、`claude-opus-4-20250514` |
+| Claude 3 與更早 | `claude-3-`、`claude-2`、`claude-instant` 開頭的全部 |
 
-*  **清單只收還在服務的型號**：Sonnet 4.5（2026-11-30 退役）、Opus 4.1 與更早的型號不在清單裡，它們的型號 ID 回 `validation`。Anthropic 發布或退役型號時改 `internal/adapter/claude/models.go`。
-*  **清單裡有的型號不保證每個帳號都能用**：例如 Mythos 只開放給驗證過的組織。Claude Code 回報型號不能用時，照〈錯誤種類怎麼選〉回 `validation`。
+*  **退役的型號不能交給 Claude Code 判斷**：Claude Code 2.1.337 實測，`claude-sonnet-4-5-20250929` 會回報型號不能用，但 `claude-opus-4-1-20250805` 由 `claude-opus-5-5` 回答，而且不報錯，呼叫端不會知道換了型號。Anthropic 退役型號時改 `internal/adapter/claude/models.go`。
+*  **其他名稱照原樣交給 Claude Code**，包括轉接器不認得的：這樣 Anthropic 出新型號時轉接器不用改版。名稱不存在，或帳號不能用（例如 Mythos 只開放給驗證過的組織）時，Claude Code 會回報型號不能用，照〈錯誤種類怎麼選〉回 `validation`；這時不會改用 `--default-model`。
 *  **Codex 的型號沒有清單**：Bedrock 上沒有 Codex 型號的 ID，`openai.` 是這個 repo 的約定，Codex 型號的名稱空間跟 Bedrock 的 Claude 型號 ID 分開。呼叫端送 Claude 的型號 ID 給 `codex` 時，要用 `--model-map` 或 `--default-model` 對到一個 Codex 型號。
 *  **字元限制不能放寬**：CLI 型號會成為 CLI 的參數或 JSON-RPC 的參數，允許空白或換行的話，一個轉接請求就能改變 CLI 的參數。
 *  **`openai.` 是這個 repo 的約定**：Bedrock 上真的有的 `openai.gpt-oss-120b-1:0` 這類 ID 因為含 `:`，換算後不符合字元限制，不算 Codex 的寫法。
