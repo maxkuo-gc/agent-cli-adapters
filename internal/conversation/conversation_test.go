@@ -1,5 +1,5 @@
 // Tests for Build: every rejection in the order the spec lists them, and how
-// system prompts and transcripts are joined. Not tested: JSON decoding
+// system prompts and messages are read. Not tested: JSON decoding
 // details that encoding/json owns.
 package conversation
 
@@ -48,22 +48,23 @@ func TestBuildRejects(t *testing.T) {
 
 func TestBuild(t *testing.T) {
 	tests := []struct {
-		name, body, system, transcript string
+		name, body, system, last string
+		messages                 int
 	}{
 		{
 			"one message, two blocks, ignored fields",
 			`{"messages":[{"role":"user","content":[{"text":"a"},{"cachePoint":{}},{"text":"b"}]}],"inferenceConfig":{"maxTokens":5},"additionalModelRequestFields":{}}`,
-			"", "a\nb",
+			"", "a\nb", 1,
 		},
 		{
 			"system blocks",
 			`{"system":[{"text":"one"},{"cachePoint":{}},{"text":"two"}],"messages":[{"role":"user","content":[{"text":"hi"}]}]}`,
-			"one\n\ntwo", "hi",
+			"one\n\ntwo", "hi", 1,
 		},
 		{
 			"history",
 			`{"messages":[{"role":"user","content":[{"text":"q1"}]},{"role":"assistant","content":[{"text":"a1"}]},{"role":"user","content":[{"text":"q2"}]}]}`,
-			"", "Continue this conversation. Reply as the assistant to the last user message only.\n\nUser: q1\n\nAssistant: a1\n\nUser: q2",
+			"", "q2", 3,
 		},
 	}
 	for _, tt := range tests {
@@ -72,8 +73,8 @@ func TestBuild(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.System != tt.system || got.Transcript != tt.transcript {
-				t.Errorf("Build() = %+v, want system %q transcript %q", got, tt.system, tt.transcript)
+			if got.System != tt.system || got.LastText() != tt.last || len(got.Messages) != tt.messages {
+				t.Errorf("Build() = %+v, want system %q, last text %q and %d messages", got, tt.system, tt.last, tt.messages)
 			}
 		})
 	}

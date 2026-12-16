@@ -87,19 +87,21 @@ func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Wr
 		return out.Fail(adapter.Internal("write the system prompt file", err))
 	}
 	inv := invocation{model: req.CLIModel, systemFile: systemFile}
-	stdin := req.Prompt.Transcript
+	stdin := req.Prompt.LastText()
+	env := proc.FilterEnv(req.Environ)
 	var err error
 	if len(req.Prompt.Tools) > 0 {
 		if inv.mcpConfig, err = writeToolFiles(req.RunDir, req.Prompt.Tools); err != nil {
 			return out.Fail(adapter.Internal("write the tool files for Claude Code", err))
 		}
 	}
-	if req.Prompt.HasToolHistory() {
+	if len(req.Prompt.Messages) > 1 {
 		if inv.history, stdin, err = writeHistory(req); err != nil {
 			return out.Fail(adapter.Internal("write the history file for Claude Code", err))
 		}
+		// Without this, Claude Code can replace a long history with a summary.
+		env = append(env, "DISABLE_AUTO_COMPACT=1")
 	}
-	env := proc.FilterEnv(req.Environ)
 	if a.configDir != "" {
 		env = append(env, "CLAUDE_CONFIG_DIR="+a.configDir)
 	}
@@ -136,7 +138,7 @@ type invocation struct {
 	model, systemFile string
 	// mcpConfig is the --mcp-config file; empty without the caller's tools.
 	mcpConfig string
-	// history is the --resume file; empty when the transcript is on stdin.
+	// history is the --resume file; empty when the conversation has no history.
 	history string
 }
 

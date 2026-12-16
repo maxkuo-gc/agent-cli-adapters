@@ -442,13 +442,10 @@ func (s *session) response(ctx context.Context, id int64, msg rpcMessage) (bool,
 			return true, s.fail(ctx, adapter.Rejected(info, method))
 		}
 		s.threadID = result.Thread.ID
-		if len(s.req.Prompt.Tools) == 0 {
-			s.startTurn(s.req.Prompt.Transcript)
-			break
-		}
 		items := replay(s.req.Prompt.Messages)
 		if len(items) == 0 {
-			s.startTurn(s.lastText())
+			// Codex rejects an empty list.
+			s.startTurn(s.req.Prompt.LastText())
 			break
 		}
 		for _, item := range items {
@@ -458,7 +455,7 @@ func (s *session) response(ctx context.Context, id int64, msg rpcMessage) (bool,
 		}
 		s.send("thread/inject_items", injectItemsParams{ThreadID: s.threadID, Items: items})
 	case "thread/inject_items":
-		s.startTurn(s.lastText())
+		s.startTurn(s.req.Prompt.LastText())
 	}
 	return false, nil
 }
@@ -472,11 +469,6 @@ func (s *session) startTurn(text string) {
 		input = append(input, textInput{Type: "text", Text: text, TextElements: []string{}})
 	}
 	s.send("turn/start", turnStartParams{ThreadID: s.threadID, Summary: "none", Input: input})
-}
-
-func (s *session) lastText() string {
-	messages := s.req.Prompt.Messages
-	return messages[len(messages)-1].Text()
 }
 
 func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error) {

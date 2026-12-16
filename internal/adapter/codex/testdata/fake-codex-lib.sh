@@ -5,7 +5,8 @@
 # to pids, and every JSON-RPC line it receives appended to rpc-in.jsonl. The
 # lines it prints are written by hand in the shape codex-cli 0.170.0 sends.
 # Request IDs are fixed: the adapter sends initialize, thread/start and
-# turn/start as 1, 2 and 3.
+# turn/start as 1, 2 and 3; with history, thread/inject_items is 3 and
+# turn/start 4.
 #
 # Before app-server the adapter runs `codex debug models`. This file answers it
 # for every fake, with one model in the shape of the real catalog plus a field
@@ -65,9 +66,31 @@ handshake() {
 	expect_rpc '"id":2,"method":"thread/start"'
 	emit '{"id":2,"result":{"thread":{"id":"thr_example"},"model":"gpt-example"}}'
 	emit '{"method":"thread/started","params":{"thread":{"id":"thr_example"}}}'
-	expect_rpc '"id":3,"method":"turn/start"' '"threadId":"thr_example"'
-	emit '{"id":3,"result":{"turn":{"id":"turn_example","status":"inProgress"}}}'
+	expect_turn_start
 	emit '{"method":"turn/started","params":{"threadId":"thr_example","turn":{"id":"turn_example"}}}'
+}
+
+# expect_turn_start reads turn/start, and thread/inject_items before it when the
+# conversation has history, and answers both. The real app-server rejects an
+# empty items list.
+expect_turn_start() {
+	next=3
+	read_rpc
+	case "$line" in
+	*'"method":"thread/inject_items"'*'"items":[{'*)
+		emit '{"id":3,"result":{}}'
+		next=4
+		read_rpc
+		;;
+	esac
+	case "$line" in
+	*"\"id\":$next,\"method\":\"turn/start\",\"params\":{\"threadId\":\"thr_example\""*) ;;
+	*)
+		echo "fake app-server: expected turn/start as request $next in: $line" >&2
+		exit 9
+		;;
+	esac
+	emit "{\"id\":$next,\"result\":{\"turn\":{\"id\":\"turn_example\",\"status\":\"inProgress\"}}}"
 }
 
 # delta <itemId> <text>

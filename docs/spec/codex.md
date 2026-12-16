@@ -65,7 +65,7 @@ Codex 給模型哪些工具，除了旗標還看它的型號清單。**只用上
 | `shell_type`、`apply_patch_tool_type`、`supports_search_tool` | `"disabled"`、`null`、`false` | 執行指令、改檔案、搜尋工具 |
 | `use_responses_lite` | `false` | 不是工具。是 `true` 時，沒有工具可以列的請求會把系統提示送兩次，有工具的請求一次只能呼叫一個工具（送出的 `parallel_tool_calls` 是 `false`） |
 
-改完之後，三個版本送給模型的請求都沒有任何工具，系統提示與對話稿各只有一份。真的後端接受這份清單（0.170.0、0.178.0，`gpt-6-sol` 與 `gpt-5.6-luna`），同一個請求的輸入 token 從 5,332 降到 1,533（0.170.0，各一次）。
+改完之後，三個版本送給模型的請求都沒有任何工具，系統提示與使用者的訊息各只有一份。真的後端接受這份清單（0.170.0、0.178.0，`gpt-6-sol` 與 `gpt-5.6-luna`），同一個請求的輸入 token 從 5,332 降到 1,533（0.170.0，各一次）。
 
 *  **每個請求都重做**：Codex 升版後清單的欄位與型號會變，重做才不會用到舊的。清單用 Codex 自己的快取時約 20 毫秒；快取過期時 Codex 會先上網更新，約 0.7 秒。
 *  **拿不到清單就不能啟動**：`codex debug models` 結束碼不是 0、印的不是預期的 JSON，或一個型號都沒有時，印 `modelError`：`Codex CLI failed: agent-cli-adapters could not read its model list, which it needs to turn off Codex's own tools.`，不啟動 app-server。照常啟動的話，模型就拿得到呼叫端沒給的工具，而且回答看不出來。`codex` 找不到或不能執行時，訊息同 app-server（[`protocol.md`](./protocol.md)〈錯誤種類怎麼選〉）。
@@ -92,14 +92,15 @@ Codex 給模型哪些工具，除了旗標還看它的型號清單。**只用上
 
 ### JSON-RPC 的往來
 
-轉接器依序送下面四則，每個請求等到它的回應才送下一則。`id` 從 1 開始依序加 1。有呼叫端的工具時多一則，見〈呼叫端的工具怎麼交給 Codex〉。
+轉接器依序送下面幾則，每個請求等到它的回應才送下一則。`id` 從 1 開始依序加 1。
 
 | 順序 | 訊息 | 內容 |
 |---|---|---|
 | 1 | `initialize`（請求） | `clientInfo`：`{"name": "agent-cli-adapters", "title": null, "version": <版本號>}`；`capabilities`：`{"experimentalApi": true}` |
 | 2 | `initialized`（通知） | 沒有內容 |
 | 3 | `thread/start`（請求） | `model`（CLI 型號）、`cwd`（執行資料夾的絕對路徑）、`ephemeral: true`、`sandbox: "read-only"`、`approvalPolicy: "never"`、`baseInstructions`（系統提示） |
-| 4 | `turn/start`（請求） | `threadId`（第 3 步回應的 `result.thread.id`）、`summary: "none"`、`input: [{"type": "text", "text": <對話稿>, "text_elements": []}]` |
+| 4 | `thread/inject_items`（請求），有歷史時才送 | `threadId`（第 3 步回應的 `result.thread.id`）與 `items`，見〈歷史怎麼交給 Codex〉 |
+| 5 | `turn/start`（請求） | `threadId`、`summary: "none"`、`input: [{"type": "text", "text": <最後一則的文字>, "text_elements": []}]` |
 
 送完之後讀通知，直到〈通知怎麼轉成事件〉說結束為止，接著結束 app-server 的程序群組（[`protocol.md`](./protocol.md)〈收到 SIGTERM 或 stdout 寫不出去時〉）。app-server 自己不會結束。
 
@@ -110,20 +111,9 @@ Codex 給模型哪些工具，除了旗標還看它的型號清單。**只用上
 *  **空白行**：略過，不記 log。
 *  **app-server 在結束之前就關掉 stdout**：`modelError`，訊息 `Codex CLI failed: it ended without a final result (exit code <n>).`。
 
-### 呼叫端的工具怎麼交給 Codex
+### 歷史怎麼交給 Codex
 
-Converse body 有 `toolConfig` 時，往來多了兩個地方：
-
-| 訊息 | 多了什麼 |
-|---|---|
-| `thread/start` | `dynamicTools`：每個工具一項 `{"type": "function", "name", "description", "inputSchema"}`，沒有描述時 `description` 是空字串；`experimentalRawEvents: true` |
-| `thread/inject_items`（請求），在 `thread/start` 與 `turn/start` 之間 | `threadId` 與 `items`，內容是〈對話怎麼重播〉。沒有東西要重播時不送 |
-
-有了〈關掉 Codex 自己的工具〉的型號清單，模型直接看到這些工具，名稱就是原名（codex-cli 0.170.0、0.174.0、0.178.0 實測；64 個字元、含 `-` 的名稱與空的描述都可以）。
-
-#### 對話怎麼重播
-
-有 `toolConfig` 時不用對話稿。最後一則以外的訊息照順序變成項目，最後一則的 `toolResult` 也是：
+`thread/inject_items` 把歷史放進剛開的 thread，有沒有工具都一樣。最後一則以外的訊息照順序變成項目，最後一則的 `toolResult` 也是：
 
 | 內容 | 項目 |
 |---|---|
@@ -133,6 +123,21 @@ Converse body 有 `toolConfig` 時，往來多了兩個地方：
 | `toolResult` | `{"type": "function_call_output", "call_id", "output"}`，`status` 是 `error` 時 `output` 前面加 `Error: `：這個項目沒有表示錯誤的欄位 |
 
 最後一則的文字放 `turn/start` 的 `input`，沒有文字時是空陣列。實測（0.170.0、0.178.0）空的 `input` 照樣開始這一輪，模型用重播的結果回答，沒有再呼叫工具。只有空白的文字不變成項目。
+
+*  **一個區塊一個項目，同角色的訊息不合併**：真的 Codex 送出的請求裡，訊息的角色、順序與文字跟呼叫端給的一樣（0.170.0 實測，含連續兩則同角色與第一則是 assistant）。
+*  **沒有項目時不送這一則**：app-server 不收空的 `items`。
+*  **有工具時，重播的 `function_call` 會再出現一次**，要濾掉，見〈通知怎麼轉成事件〉。
+
+### 呼叫端的工具怎麼交給 Codex
+
+Converse body 有 `toolConfig` 時，`thread/start` 多兩個欄位：
+
+| 欄位 | 內容 |
+|---|---|
+| `dynamicTools` | 每個工具一項 `{"type": "function", "name", "description", "inputSchema"}`，沒有描述時 `description` 是空字串 |
+| `experimentalRawEvents` | `true` |
+
+有了〈關掉 Codex 自己的工具〉的型號清單，模型直接看到這些工具，名稱就是原名（codex-cli 0.170.0、0.174.0、0.178.0 實測；64 個字元、含 `-` 的名稱與空的描述都可以）。
 
 ### 通知怎麼轉成事件
 
