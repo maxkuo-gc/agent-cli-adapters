@@ -1,5 +1,5 @@
 // Tests for argument parsing and the steps Main owns: --version, --help,
-// usage errors, the model ID check, the run directory, and Ctrl-C while
+// usage errors, the model flags, the model ID check, the run directory, and Ctrl-C while
 // stdin is still open. Running adapters is covered by each adapter's
 // conformance tests.
 package cli
@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -50,6 +51,12 @@ func TestArguments(t *testing.T) {
 		{"extra argument", []string{"claude", "extra"}, 2, `Invalid arguments: unexpected argument \"extra\".`, ""},
 		{"empty model", []string{"claude", "--model", ""}, 2, "Invalid arguments: --model must not be empty", ""},
 		{"model looks like a flag", []string{"claude", "--model=--x"}, 2, "Invalid arguments: --model must not be empty, start with -", ""},
+		{"help lists the model map", []string{"codex", "-h"}, 0, "", "-model-map"},
+		{"empty default model", []string{"claude", "--default-model", ""}, 2, "Invalid arguments: --default-model must not be empty, start with -, or contain spaces.", ""},
+		{"default model with a space", []string{"codex", "--default-model=a b"}, 2, "Invalid arguments: --default-model must not be empty", ""},
+		{"missing model map", []string{"claude", "--model-map", "/nonexistent/EXAMPLE.json"}, 2, "Invalid arguments: --model-map /nonexistent/EXAMPLE.json: open /nonexistent/EXAMPLE.json: no such file or directory.", ""},
+		{"model map not JSON", []string{"claude", "--model-map", writeTemp(t, "{")}, 2, ": the file is not a JSON object of strings.", ""},
+		{"model map value like a flag", []string{"claude", "--model-map", writeTemp(t, `{"anthropic.claude-x": "--help"}`)}, 2, `value for \"anthropic.claude-x\" must not be empty, start with -, or contain spaces.`, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -67,10 +74,19 @@ func TestArguments(t *testing.T) {
 func TestModelIDOutsideTheFamily(t *testing.T) {
 	stdin := strings.Replace(call, "anthropic.claude-sonnet-5-5", "openai.gpt-6-sol", 1)
 	code, stdout, _ := runMain(t, context.Background(), strings.NewReader(stdin), "claude")
-	want := "Model ID openai.gpt-6-sol is not a Claude model. Use a Claude model ID, or start the adapter with --model."
+	want := "Model ID openai.gpt-6-sol is not a Claude model. Use a Claude model ID, map it with --model-map, or start the adapter with --default-model or --model."
 	if code != 1 || !strings.Contains(stdout, want) {
 		t.Errorf("code %d, stdout %q", code, stdout)
 	}
+}
+
+func writeTemp(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "map.json")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func TestRunDirectoryCannotBeCreated(t *testing.T) {

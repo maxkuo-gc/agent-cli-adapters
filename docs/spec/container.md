@@ -76,6 +76,6 @@ image 跟著 build 的平台：Apple 晶片上是 linux/arm64，x86_64 上是 li
 
 ### Floci 基底 image
 
-*  **需要什麼**：含 `cli` 後端的 Floci（合併前是 floci-io/floci#10593），以 uid 1001 執行 Floci，`HOME` 是 `/app`
+*  **需要什麼**：含 `cli` 後端的 Floci（2.7.0 起的正式版；2026-12-11 合進 Floci 的 `main`），以 uid 1001 執行 Floci，`HOME` 是 `/app`
 *  **怎麼取得**：Floci 沒有發布 JVM 版的 image；從 Floci 原始碼用它的 `docker/Dockerfile` build。它在容器裡跑 Maven，沒有設定 Java 的記憶體上限：約 5.8 GiB 的 Podman VM 會 `OutOfMemoryError`，加 `--env MAVEN_OPTS=-Xmx4g` 或改用 `docker/Dockerfile.jvm-package` 包本機編譯的結果都能過（macOS 的 Podman 實測），約 15.5 GiB 的 Docker Desktop 不用調
-*  **驗證過的**：Floci `45085fa94` 的 `docker/Dockerfile`（WSL2 的 Docker Desktop 與 x86_64 Linux 的 Docker Engine）與 `docker/Dockerfile.jvm-package`（macOS 的 Podman，Floci 先在本機編譯），兩者都以 `eclipse-temurin:25-jre-noble` 為底
+*  **驗證過的**：Floci `main` 的 `cb78d038b`，用它的 `docker/Dockerfile`（x86_64 Linux 的 Docker Engine）。合併前的 PR 分支 `45085fa94` 驗證過 `docker/Dockerfile`（WSL2 的 Docker Desktop 與 x86_64 Linux 的 Docker Engine）與 `docker/Dockerfile.jvm-package`（macOS 的 Podman，Floci 先在本機編譯）。都以 `eclipse-temurin:25-jre-noble` 為底

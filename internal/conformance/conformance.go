@@ -172,13 +172,33 @@ func Exec(t *testing.T, inv Invocation) Result {
 // Call builds an adapter call for modelID with the given Converse body. The
 // body is arbitrary JSON, so it is built from maps of any.
 func Call(modelID string, body map[string]any) string {
-	call := map[string]any{
+	return marshalCall(map[string]any{
 		"protocolVersion": 1,
 		"operation":       "ConverseStream",
 		"requestId":       "test-request",
 		"modelId":         modelID,
 		"request":         body,
+	})
+}
+
+// ProfileCall builds an adapter call for an application inference profile:
+// modelId is profileARN and profileModelIds lists modelIDs. A nil modelIDs
+// leaves profileModelIds out.
+func ProfileCall(profileARN string, modelIDs []string, body map[string]any) string {
+	call := map[string]any{
+		"protocolVersion": 1,
+		"operation":       "ConverseStream",
+		"requestId":       "test-request",
+		"modelId":         profileARN,
+		"request":         body,
 	}
+	if modelIDs != nil {
+		call["profileModelIds"] = modelIDs
+	}
+	return marshalCall(call)
+}
+
+func marshalCall(call map[string]any) string {
 	data, err := json.Marshal(call)
 	if err != nil {
 		panic(err)

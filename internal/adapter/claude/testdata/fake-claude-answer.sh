@@ -6,4 +6,4 @@ emit_init
 emit '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Greeting."}}}'
 emit_text "Hello, "
 emit_text "world"
-emit_success
+emit_success '"end_turn"'
