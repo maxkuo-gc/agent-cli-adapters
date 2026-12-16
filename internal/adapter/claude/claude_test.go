@@ -92,15 +92,15 @@ func TestCLIModel(t *testing.T) {
 	}
 }
 
-func TestKnownModel(t *testing.T) {
+func TestRetiredModel(t *testing.T) {
 	for name, want := range map[string]bool{
-		"claude-opus-5-5": true, "claude-sonnet-5-5": true, "claude-haiku-5-5": true,
-		"claude-fable-5-2": true, "claude-opus-4-6": true, "claude-haiku-4-5-20251001": true,
-		"claude-sonnet-4-5-20250929": false, "claude-3-5-haiku-20241022": false,
-		"claude-opus-4-1-20250805": false, "claude-opus-9-9": false, "": false,
+		"claude-sonnet-4-5-20250929": true, "claude-sonnet-4-5": true, "claude-3-5-haiku-20241022": true,
+		"claude-opus-4-1-20250805": true, "claude-3-haiku-20240307": true,
+		"claude-opus-5-5": false, "claude-sonnet-5-5": false, "claude-haiku-4-5-20251001": false,
+		"claude-opus-4-5-20251101": false, "claude-opus-9-9": false, "": false,
 	} {
-		if got := claude.New().KnownModel(name); got != want {
-			t.Errorf("KnownModel(%q) = %v, want %v", name, got, want)
+		if got := claude.New().RetiredModel(name); got != want {
+			t.Errorf("RetiredModel(%q) = %v, want %v", name, got, want)
 		}
 	}
 }
@@ -141,6 +141,8 @@ func TestModelChoice(t *testing.T) {
 	}{
 		{"built-in", "global.anthropic.claude-opus-5-5", nil, "claude-opus-5-5", false},
 		{"built-in with a version suffix", "us.anthropic.claude-sonnet-5-5-v1:0", nil, "claude-sonnet-5-5", false},
+		{"a model newer than the adapter goes through", "us.anthropic.claude-opus-9-9-v1:0", nil, "claude-opus-9-9", false},
+		{"a newer model is not replaced by the default", "anthropic.claude-opus-9-9", []string{"--default-model", "sonnet"}, "claude-opus-9-9", false},
 		{"map rule", retired, []string{"--model-map", mapFile}, "claude-sonnet-5-5", true},
 		{"map prefix rule", "anthropic.claude-3-5-haiku-20241022-v1:0", []string{"--model-map", mapFile}, "haiku", true},
 		{"default model", retired, []string{"--default-model", "sonnet"}, "sonnet", true},

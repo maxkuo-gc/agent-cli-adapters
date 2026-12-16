@@ -65,6 +65,31 @@ func TestExactBeatsPrefix(t *testing.T) {
 	}
 }
 
+func TestRegionalRuleMatchesProfileARN(t *testing.T) {
+	rules := mustParse(t, `{"us.anthropic.claude-*": "sonnet", "us.anthropic.claude-opus-5-5": "opus"}`)
+	for modelID, want := range map[string]string{
+		"arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-5-5": "sonnet",
+		"arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-5":   "opus",
+	} {
+		if got, ok := rules.Lookup(modelID); !ok || got != want {
+			t.Errorf("Lookup(%q) = %q, %v; want %q", modelID, got, ok, want)
+		}
+	}
+}
+
+// Two prefix rules of the same length can both match, one on the regional
+// form and one on the bare form. The JSON object is read in a random order,
+// so the choice must not depend on it.
+func TestSameLengthPrefixesTieBreak(t *testing.T) {
+	data := `{"us.anthropic.claude-*": "sonnet", "anthropic.claude-3-h*": "haiku"}`
+	modelID := "us.anthropic.claude-3-haiku-20240307-v1:0"
+	for i := 0; i < 200; i++ {
+		if got, _ := mustParse(t, data).Lookup(modelID); got != "haiku" {
+			t.Fatalf("run %d: Lookup = %q, want haiku, the prefix that sorts first", i, got)
+		}
+	}
+}
+
 func TestParseRejects(t *testing.T) {
 	tests := []struct{ name, data, want string }{
 		{"not JSON", `{`, "is not a JSON object"},

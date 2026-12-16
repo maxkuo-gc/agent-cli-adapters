@@ -172,7 +172,7 @@ print(response["output"]["message"]["content"][0]["text"])
 |---|---|---|
 | 呼叫回 `AccessDeniedException`，訊息是 `... is not signed in on this machine` | 還沒在容器裡登入，或用 root 登入 | `docker exec -u 1001 floci claude auth status`。沒登入就照第 4 節登入；用 root 登入過的話，執行 `docker exec -u 0 floci chown -R 1001:0 /app/cli-logins` 再試 |
 | 呼叫回 `ValidationException`，訊息是 `... cannot use model ...` | 你的訂閱用不了這個型號 | 換一個型號 ID |
-| 呼叫回 `ValidationException`，訊息是 `... does not name a current Claude model ...` | 型號 ID 是已經退役或轉接器不認得的型號，轉接器不會自己換一個型號回答 | 換一個目前的型號 ID，或在 `CLI_ARGS` 加 `--model-map` 規則或 `--default-model`（見 [`../../README.md`](../../README.md)） |
+| 呼叫回 `ValidationException`，訊息是 `... does not name a current Claude model ...` | 型號 ID 是已經退役的型號，轉接器不會自己換一個型號回答 | 換一個目前的型號 ID，或在 `CLI_ARGS` 加 `--model-map` 規則或 `--default-model`（見 [`../../README.md`](../../README.md)） |
 | boto3 `ReadTimeoutError` | boto3 的讀取逾時比 Floci 短 | 照第 5 節把 `read_timeout` 調到 330 秒 |
 | `docker build` 停在 Codex 那一步，訊息有 `sha256sum: WARNING: 1 computed checksum did NOT match` | `CODEX_VERSION` 與 SHA-256 對不上 | 從 Codex 的 GitHub Release 頁面重新抄兩個架構的 sha256 |
 | `docker build` 失敗，訊息是 `no Codex CLI build for architecture ...` 或 `no Claude Code build for architecture ...` | 只支援 amd64 與 arm64 | 換一台 amd64 或 arm64 的機器 |

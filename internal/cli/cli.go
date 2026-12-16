@@ -272,7 +272,7 @@ func chooseModel(ctx context.Context, inv invocation, modelID string, logger *sl
 		Force: inv.model,
 		Rules: inv.rules,
 		Builtin: func(string) (string, bool) {
-			return named, isFamily && a.KnownModel(named)
+			return named, isFamily && !a.RetiredModel(named)
 		},
 		Default: inv.defaultModel,
 	}

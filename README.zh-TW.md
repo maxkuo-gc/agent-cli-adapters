@@ -57,12 +57,12 @@ Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-hom
    | `claude` | `claude-opus-5-5` | `claude-opus-5-5` |
    | `codex` | `openai.gpt-6-sol`（這個專案的約定，Bedrock 上沒有 Codex 的型號 ID） | `gpt-6-sol` |
 
-   `claude` 只收 Claude Code 目前提供的型號：Fable 5 到 5.2、Mythos 5 到 5.2、Opus 4.5 到 5.5、Sonnet 4.6 到 5.5、Haiku 4.5 與 5.5。完整清單在 [`docs/spec/protocol.md`](./docs/spec/protocol.md)。
+   `claude` 收所有 Claude 的型號 ID，只擋已退役的型號，例如 Sonnet 4.5、Opus 4.1 與 Claude 3 系列。比轉接器新的型號照原樣交給 Claude Code。退役清單在 [`docs/spec/protocol.md`](./docs/spec/protocol.md)。
 4. `--default-model <名稱>`。
 
-都對不上的型號 ID 回 `ValidationException`，不啟動 CLI。Claude Code 已經不提供的型號 ID 也一樣，例如 `us.anthropic.claude-sonnet-4-5-20250929-v1:0`：轉接器不會自己找另一個型號來回答。真的要回答，就在 `--model-map` 加規則，或設 `--default-model`。對照規則或 `--default-model` 選了不是型號 ID 指的那個 CLI 型號時，轉接器在 stderr 記一筆 warn 的 `model_substituted`，帶 `model_id` 與 `cli_model`。`--model` 是明確指定每個請求都用的型號，不記。
+都對不上的型號 ID 回 `ValidationException`，不啟動 CLI。已退役的 Claude 型號 ID 也一樣，例如 `us.anthropic.claude-sonnet-4-5-20250929-v1:0`：轉接器不會自己找另一個型號來回答。真的要回答，就在 `--model-map` 加規則，或設 `--default-model`。對照規則或 `--default-model` 選了不是型號 ID 指的那個 CLI 型號時，轉接器在 stderr 記一筆 warn 的 `model_substituted`，帶 `model_id` 與 `cli_model`。`--model` 是明確指定每個請求都用的型號，不記。
 
-`--model-map` 的檔案是一個 JSON 物件，從型號 ID 對到 CLI 型號。key 以 `*` 結尾時是前綴。key 會跟收到的型號 ID 原文比，也跟去掉 ARN 前綴與跨區前綴（`us.`、`us-gov.`、`eu.`、`apac.`、`jp.`、`au.`、`ca.`、`global.`）之後的型號 ID 比。完全相同的 key 優先於任何前綴，前綴之間取最長的：
+`--model-map` 的檔案是一個 JSON 物件，從型號 ID 對到 CLI 型號。key 以 `*` 結尾時是前綴。key 會跟收到的型號 ID 原文比，也跟只去掉 ARN 前綴、以及去掉 ARN 前綴與跨區前綴（`us.`、`us-gov.`、`eu.`、`apac.`、`jp.`、`au.`、`ca.`、`global.`）之後的型號 ID 比。完全相同的 key 優先於任何前綴，前綴之間取最長的；一樣長時取字母順序在前的：
 
 ```json
 {
@@ -72,7 +72,7 @@ Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-hom
 }
 ```
 
-注意：在這之前，`claude` 子指令會把任何 `anthropic.claude-*` 的型號 ID 直接交給 Claude Code。現在內建清單以外的型號 ID 會失敗，要加規則或 `--default-model` 才會回答；`--model` 照舊。
+注意：在這之前，`claude` 子指令會把任何 `anthropic.claude-*` 的型號 ID 直接交給 Claude Code。現在已退役型號的 ID 會失敗，要加規則或 `--default-model` 才會回答；其他型號 ID 與 `--model` 照舊。
 
 | 參數 | 子指令 | 意思 |
 |---|---|---|
