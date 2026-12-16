@@ -42,6 +42,7 @@ const defaultInstructions = "You are a helpful assistant."
 
 // baseArguments turn off everything that would make Codex act as a coding
 // agent or wait for an answer nobody gives. Accepted by codex-cli 0.170.0.
+// They do not remove every tool Codex offers the model; writeCatalog does.
 var baseArguments = []string{
 	"app-server",
 	"-c", `model_reasoning_summary="none"`,
@@ -136,13 +137,26 @@ func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Wr
 	if path == "" {
 		path = info.Name
 	}
-	p, err := proc.Start(ctx, proc.Spec{
+	spec := proc.Spec{
 		Path:       path,
-		Args:       args,
 		Dir:        req.RunDir,
 		Env:        append(proc.FilterEnv(req.Environ), "CODEX_HOME="+home),
 		StderrCopy: req.CLIStderr,
-	})
+	}
+	catalog, err := writeCatalog(ctx, spec)
+	if err != nil {
+		var e *protocol.Error
+		if errors.As(err, &e) {
+			return out.Fail(e)
+		}
+		return err
+	}
+	catalogArg, err := catalogArgument(catalog)
+	if err != nil {
+		return out.Fail(adapter.Internal("name the Codex model list", err))
+	}
+	spec.Args = append(args, "-c", catalogArg)
+	p, err := proc.Start(ctx, spec)
 	if err != nil {
 		return out.Fail(adapter.StartFailed(info, err))
 	}
