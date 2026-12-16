@@ -15,7 +15,7 @@ agent-cli-adapters codex    # Codex CLI
 
 The Bedrock Runtime `cli` backend of [Floci](https://github.com/floci-io/floci), a local AWS emulator, runs this binary once per request: it writes the request to standard input and reads ConverseStream events from standard output. Point a program that calls Bedrock through an SDK such as boto3 at Floci, and it is answered with the Claude or ChatGPT plan you are already signed in to. The protocol is defined by Floci in the [CLI Backend](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md#cli-backend) section of its Bedrock Runtime documentation. Floci also translates InvokeModel and InvokeModelWithResponseStream bodies into Converse calls, so those work too: Anthropic Claude Messages bodies with `claude`, and OpenAI Chat Completions bodies on an `openai.*` model ID with `codex`.
 
-**Status:** released, latest version on the [releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases) page. Floci's `cli` backend is in Floci 2.7.0 and later; 2.6.0 and earlier do not have it. The adapters answer text conversations (system prompt, history, streaming). Tools, images, documents, structured output and extended thinking are rejected with a `ValidationException`.
+**Status:** released, latest version on the [releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases) page. Floci's `cli` backend is in Floci 2.7.0 and later; 2.6.0 and earlier do not have it. The adapters answer text conversations (system prompt, history, streaming) and support [tools](#tools), so agents built with Strands or LangChain work. Images, documents, `outputConfig` and extended thinking are rejected with a `ValidationException`.
 
 ## Install
 
@@ -86,10 +86,20 @@ Note: before this mapping, the `claude` subcommand passed any `anthropic.claude-
 | `--codex-home` | `codex` | absolute path, set as `CODEX_HOME`; default `$HOME/.codex` |
 | `--debug` | both | log at debug level and copy the CLI's stderr to stderr |
 
+### Tools
+
+Define tools in `toolConfig` as for Bedrock. The model decides which to call, the adapter returns the calls with `stopReason: tool_use`, and your program runs them and sends the results back. The adapter and the CLI never run a tool.
+
+- Both CLIs can return several calls in one response. The model decides; it may also split them over two turns.
+- `toolChoice` `any` and `tool` are requested through the system prompt, because neither CLI can force a call. If the model does not comply, the request fails with `ModelErrorException`.
+- Not supported: `systemTool`, `strict: true`, and images or documents in a `toolResult`.
+- Tool loops checked with Strands and LangChain (`with_structured_output`) through Floci 2.7.0.
+
 What the adapters turn off:
 
-- Claude Code runs with no tools, no settings files, no MCP servers or plugins, and no saved session.
-- Codex runs with a read-only sandbox, no shell or other tools, and an ephemeral thread. The adapter reads your `config.toml`, never writes it, and turns off every MCP server in it. If it cannot read or parse the file it refuses to run.
+- Claude Code runs with none of its own tools, no settings files, none of your MCP servers or plugins, and no saved session. With tools in the request, the adapter starts a small MCP server of its own that only lists them.
+- Codex runs with a read-only sandbox, none of its own tools, and an ephemeral thread. The adapter reads your `config.toml`, never writes it, and turns off every MCP server in it. If it cannot read or parse the file it refuses to run.
+- Two things cannot be turned off, so the model can see them and repeat them in an answer. Claude Code adds your account's email address and basic system information to every request. Codex adds your global `AGENTS.md`; to leave it out, pass `--codex-home` with another signed-in directory that has none.
 - Neither CLI receives `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or any variable outside `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TMPDIR` and `TZ`, so they use your subscription sign-in.
 
 Errors come back as Bedrock errors: not signed in is `AccessDeniedException`, a reached usage limit is `ThrottlingException`, an unknown model or an input that is too long is `ValidationException`, and a CLI that is not installed is `ServiceUnavailableException`.

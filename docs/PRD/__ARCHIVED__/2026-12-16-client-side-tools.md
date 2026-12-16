@@ -1,11 +1,11 @@
 ---
-status: "已確認"
+status: "已實作"
 ---
 
 # PRD: 把 Converse 的 toolConfig 當成呼叫端工具
 
 ## 1. 背景與目標
-- 痛點：Floci 的 cli 協定 v1 已經原樣轉來 Converse body 的 `toolConfig` 與歷史裡的 `toolUse`、`toolResult` 區塊，也接受指令印出 toolUse 事件與 `stopReason: tool_use`。轉接器卻一律回 `validation`（[`protocol.md`](../spec/protocol.md)〈轉接請求怎麼讀、怎麼檢查〉第 5、9 步），所以 Strands、LangChain 這類跑工具迴圈的 agent 框架，在本機接 Floci 時第一個請求就失敗（#30）。
+- 痛點：Floci 的 cli 協定 v1 已經原樣轉來 Converse body 的 `toolConfig` 與歷史裡的 `toolUse`、`toolResult` 區塊，也接受指令印出 toolUse 事件與 `stopReason: tool_use`。轉接器卻一律回 `validation`（[`protocol.md`](../../spec/protocol.md)〈轉接請求怎麼讀、怎麼檢查〉第 5、9 步），所以 Strands、LangChain 這類跑工具迴圈的 agent 框架，在本機接 Floci 時第一個請求就失敗（#30）。
 - 使用者：在自己電腦上用 Floci 的 `cli` 後端開發或測試 agent 的工程師。他的程式定義工具、呼叫 Converse 或 ConverseStream，收到 `toolUse` 後自己執行工具，下一個請求把 `toolResult` 送回來，跟打 Bedrock 一樣。
 - 為什麼是現在：Floci 這邊不用改。Floci 2.7.0 正式版用一支假指令跑過完整的工具來回：Converse、ConverseStream、InvokeModel 與 InvokeModelWithResponseStream 都通，一次兩個工具呼叫也通。真實的停止原因（#32）與 Codex 自己的工具（#36，v0.3.1）都已經處理好，兩支 CLI 的機制也在本機量過（見〈3. 需求邏輯〉各列的實測註記）。
 - 目標：Claude Code 與 Codex CLI 兩個轉接器都支援呼叫端自訂的工具（`toolSpec`）。模型決定呼叫工具時，轉接器印出 toolUse 區塊、以 `stopReason: tool_use` 結束這一輪，**不在轉接器或 CLI 裡執行任何工具**。
@@ -25,7 +25,7 @@ status: "已確認"
 
 ## 3. 需求邏輯
 
-**請求檢查**（沿用 [`protocol.md`](../spec/protocol.md)〈轉接請求怎麼讀、怎麼檢查〉的順序與訊息格式：不過就印 `validation` 錯誤事件、結束碼 1、不啟動 CLI；欄位路徑從 0 起算）
+**請求檢查**（沿用 [`protocol.md`](../../spec/protocol.md)〈轉接請求怎麼讀、怎麼檢查〉的順序與訊息格式：不過就印 `validation` 錯誤事件、結束碼 1、不啟動 CLI；欄位路徑從 0 起算）
 
 | 當前狀態 (Given) | 觸發條件 (When) | 系統行為 (Then) | 錯誤處理 (Fallback) |
 | :--- | :--- | :--- | :--- |
@@ -45,7 +45,7 @@ status: "已確認"
 | 最後一則 user 訊息只有 `toolResult`，沒有文字 | 同上 | 通過檢查：第 9 步改成「最後一則有文字或至少一個 `toolResult`」 | 只有空白文字、也沒有 `toolResult`：照舊 `The last message has no text.` |
 | Converse body 沒有 `toolConfig`，也沒有 tool 區塊 | 同上 | 跟現在完全一樣：Claude Code 照舊帶 `--safe-mode`，兩支 CLI 照舊用對話稿 | 無 |
 
-**Claude Code**（沒有另外註明的是 Claude Code 2.1.329 實測；[ADR-0002](../adr/0002-claude-code-tools-through-stub-mcp-server.md)）
+**Claude Code**（沒有另外註明的是 Claude Code 2.1.329 實測；[ADR-0002](../../adr/0002-claude-code-tools-through-stub-mcp-server.md)）
 
 | 當前狀態 (Given) | 觸發條件 (When) | 系統行為 (Then) | 錯誤處理 (Fallback) |
 | :--- | :--- | :--- | :--- |
@@ -113,33 +113,33 @@ status: "已確認"
 - 實作順序：共用的基礎（A1）、Claude Code、Codex，各一支 PR。兩支轉接器都做完才發版。
 
 ## 5. 驗收條件
-- [ ] 請求檢查：`toolChoice.tool.name` 不在 `tools` 裡，`tools` 有 `systemTool`，`toolResult` 有 `image`、`document`，以及有 tool 歷史卻沒有 `toolConfig` 時，各回〈3. 需求邏輯〉寫的 `validation` 訊息，假的 CLI 沒有被啟動。
-- [ ] `toolChoice` 是 `any`、`tool` 時，兩支假 CLI 收到的系統提示最後有那段要求；假 CLI 只回文字時回 `modelError`，stdout 沒有任何文字事件；先寫文字再呼叫工具時，只印工具區塊。
-- [ ] `tools` 裡有 `cachePoint` 的請求通過檢查，交給 CLI 的工具清單裡沒有它。
-- [ ] 沒有 `toolConfig` 的請求，兩支轉接器交給 CLI 的參數、JSON-RPC 請求與印出的事件，跟這次變更之前逐位元組相同（既有的假 CLI 測試不改就通過）。
-- [ ] 用 `fake-claude-tool-use.sh`（照實測的 stream-json 順序印一個 tool_use，含空字串的第一段 input、先出現的 `assistant` 行、`permission_denied` 行、`error_max_turns` 的 result 行）：轉接器印出的事件依序是 `contentBlockStart`（名稱沒有 `mcp__t__` 前綴、`toolUseId` 是假 CLI 給的 id）、非空的 input delta、`contentBlockStop`、`messageStop{tool_use}`、`metadata`，結束碼 0，沒有錯誤事件。
-- [ ] 同一支假 CLI 先印一段文字再印 tool_use 時，文字在區塊 0、印了 `contentBlockStop`(0)，工具在區塊 1。
-- [ ] 同一支假 CLI 在一則訊息裡印兩個 tool_use 時，兩個都印出來，區塊編號連續。
-- [ ] 有 `toolConfig` 時，交給假 `claude` 的參數有 `--mcp-config`、沒有 `--safe-mode`，而且 `--strict-mcp-config`、`--setting-sources=`、`--tools ""` 都還在；MCP 設定檔指向轉接器自己的執行檔與 `mcp-tools` 子指令。
-- [ ] `agent-cli-adapters mcp-tools <spec-file>` 對 `initialize`、`tools/list` 回應工具清單；收到 `tools/call` 不寫任何回應。
-- [ ] 請求檢查：`tools` 是空陣列、兩個工具同名、名稱含空白、名稱 65 個字元、少一個 `toolResult`、`toolResult` 的 id 對不上，各回〈3. 需求邏輯〉寫的 Bedrock 訊息，假的 CLI 沒有被啟動；名稱 64 個字元時通過。
-- [ ] 用 `fake-codex-dynamic-tool-call.sh`：`thread/start` 帶了 `dynamicTools` 與 `experimentalRawEvents`；收到兩個 `function_call` 原始項目與 `rawResponse/completed` 後，轉接器印兩個工具區塊（`toolUseId` 是 `call_id`，input 是 `arguments` 原樣）、`messageStop{tool_use}`、`metadata`，沒有回應 `item/tool/call`，結束碼 0、沒有錯誤事件。
-- [ ] 同一支假 CLI 先送歷史裡的 `function_call` 原始項目（`call_id` 是注入過的）時，不會印成工具區塊。模型呼叫不存在的工具、或參數不是 JSON 物件時，回〈3. 需求邏輯〉寫的 `modelError`。
-- [ ] 同一支假 CLI 把最後一個 `item/tool/call` 放在 `rawResponse/completed` 之後時，每個呼叫都剛好印一次。
-- [ ] 假 CLI 只送 `item/tool/call`、不送原始事件時，轉接器印那一個工具區塊與 `messageStop{tool_use}`，1 秒內結束，結束碼 0。
-- [ ] 假 CLI 送了 `function_call` 原始項目之後就不再送任何東西時，等待上限到了就印 `messageStop{tool_use}`，結束碼 0（測試把等待上限調短）。
-- [ ] Codex 的請求帶 tool 歷史時，假 CLI 收到的 `thread/inject_items` 依序是 `message`、`function_call`、`function_call_output`，`call_id` 等於歷史裡的 `toolUseId`；最後一則只有 `toolResult` 時 `turn/start.input` 是空陣列。
-- [ ] Claude Code 的請求帶 tool 歷史時，假 `claude` 收到 `--resume <run-dir>/history.jsonl` 與 `--input-format stream-json`；檔案內容依序是歷史的每一則訊息，`tool_use` 名稱有 `mcp__t__` 前綴、id 等於 `toolUseId`，最後一則的 `tool_result` 與 `isVirtual` 那一行也在裡面；最後一則只有 `toolResult` 時 stdin 那一行的 `content` 是空陣列。設定資料夾沒有多出任何檔案。
-- [ ] `toolSpec.strict` 是 `true` 時回〈3. 需求邏輯〉寫的 `validation` 訊息，`false` 時通過檢查。
-- [ ] Codex 的 `toolSpec` 沒有 `description` 時，`thread/start` 的 `dynamicTools` 那一項帶空字串的 `description`。
-- [ ] `make acceptance`：Claude Code 與 Codex CLI 各跑一個兩輪的工具迴圈。第一輪問天氣、給一個 `get_weather` 工具，回應的 `stopReason` 是 `tool_use`，`toolUse.name` 是 `get_weather`、input 有 `city`；第二輪送回含標記字串的 `toolResult`，回應的 `stopReason` 是 `end_turn`，文字含那個標記字串。
-- [ ] `make acceptance`：Claude Code 的工具名稱是 64 個字元時，第一輪照樣回 `tool_use`。
-- [ ] `make acceptance`：Claude Code 與 Codex CLI 各問一個需要三個工具呼叫的問題（比較三個城市的天氣），第一輪的 `toolUse` 超過一個；送回每個呼叫各自的標記字串後，第二輪的回答含每一個標記。
-- [ ] `make acceptance`：每個工具請求結束後 5 秒內，沒有殘留的 `claude`、`codex` 或 `agent-cli-adapters mcp-tools` 程序。
-- [ ] `make acceptance`：Claude Code 拿掉 `--safe-mode` 時，用一份有標記檔 MCP 伺服器、在 `CLAUDE.md` 寫了標記字句的設定資料夾跑工具請求，標記檔不存在，回答裡也沒有那句標記字句。
-- [ ] 經過 Floci 2.7.0 的正式執行檔用 `scripts/acceptance/floci-converse.py`：Converse、ConverseStream、InvokeModel（`claude` 用 Anthropic body，`codex` 用 OpenAI body）各跑一次兩輪的工具迴圈，都通過。
-- [ ] 用 Strands 寫一個有兩個工具的 agent，經過 Floci 對 `claude` 與 `codex` 各跑完一次工具迴圈，答案用到工具的結果。
-- [ ] 用 LangChain 的 `ChatBedrockConverse.with_structured_output`（它送 `toolChoice.tool`），經過 Floci 對 `claude` 與 `codex` 各拿回一個符合 schema 的物件。
+- [x] 請求檢查：`toolChoice.tool.name` 不在 `tools` 裡，`tools` 有 `systemTool`，`toolResult` 有 `image`、`document`，以及有 tool 歷史卻沒有 `toolConfig` 時，各回〈3. 需求邏輯〉寫的 `validation` 訊息，假的 CLI 沒有被啟動。
+- [x] `toolChoice` 是 `any`、`tool` 時，兩支假 CLI 收到的系統提示最後有那段要求；假 CLI 只回文字時回 `modelError`，stdout 沒有任何文字事件；先寫文字再呼叫工具時，只印工具區塊。
+- [x] `tools` 裡有 `cachePoint` 的請求通過檢查，交給 CLI 的工具清單裡沒有它。
+- [x] 沒有 `toolConfig` 的請求，兩支轉接器交給 CLI 的參數、JSON-RPC 請求與印出的事件，跟這次變更之前逐位元組相同（既有的假 CLI 測試不改就通過）。
+- [x] 用 `fake-claude-tool-use.sh`（照實測的 stream-json 順序印一個 tool_use，含空字串的第一段 input、先出現的 `assistant` 行、`permission_denied` 行、`error_max_turns` 的 result 行）：轉接器印出的事件依序是 `contentBlockStart`（名稱沒有 `mcp__t__` 前綴、`toolUseId` 是假 CLI 給的 id）、非空的 input delta、`contentBlockStop`、`messageStop{tool_use}`、`metadata`，結束碼 0，沒有錯誤事件。
+- [x] 同一支假 CLI 先印一段文字再印 tool_use 時，文字在區塊 0、印了 `contentBlockStop`(0)，工具在區塊 1。
+- [x] 同一支假 CLI 在一則訊息裡印兩個 tool_use 時，兩個都印出來，區塊編號連續。
+- [x] 有 `toolConfig` 時，交給假 `claude` 的參數有 `--mcp-config`、沒有 `--safe-mode`，而且 `--strict-mcp-config`、`--setting-sources=`、`--tools ""` 都還在；MCP 設定檔指向轉接器自己的執行檔與 `mcp-tools` 子指令。
+- [x] `agent-cli-adapters mcp-tools <spec-file>` 對 `initialize`、`tools/list` 回應工具清單；收到 `tools/call` 不寫任何回應。
+- [x] 請求檢查：`tools` 是空陣列、兩個工具同名、名稱含空白、名稱 65 個字元、少一個 `toolResult`、`toolResult` 的 id 對不上，各回〈3. 需求邏輯〉寫的 Bedrock 訊息，假的 CLI 沒有被啟動；名稱 64 個字元時通過。
+- [x] 用 `fake-codex-dynamic-tool-call.sh`：`thread/start` 帶了 `dynamicTools` 與 `experimentalRawEvents`；收到兩個 `function_call` 原始項目與 `rawResponse/completed` 後，轉接器印兩個工具區塊（`toolUseId` 是 `call_id`，input 是 `arguments` 原樣）、`messageStop{tool_use}`、`metadata`，沒有回應 `item/tool/call`，結束碼 0、沒有錯誤事件。
+- [x] 同一支假 CLI 先送歷史裡的 `function_call` 原始項目（`call_id` 是注入過的）時，不會印成工具區塊。模型呼叫不存在的工具、或參數不是 JSON 物件時，回〈3. 需求邏輯〉寫的 `modelError`。
+- [x] 同一支假 CLI 把最後一個 `item/tool/call` 放在 `rawResponse/completed` 之後時，每個呼叫都剛好印一次。
+- [x] 假 CLI 只送 `item/tool/call`、不送原始事件時，轉接器印那一個工具區塊與 `messageStop{tool_use}`，1 秒內結束，結束碼 0。
+- [x] 假 CLI 送了 `function_call` 原始項目之後就不再送任何東西時，等待上限到了就印 `messageStop{tool_use}`，結束碼 0（測試把等待上限調短）。
+- [x] Codex 的請求帶 tool 歷史時，假 CLI 收到的 `thread/inject_items` 依序是 `message`、`function_call`、`function_call_output`，`call_id` 等於歷史裡的 `toolUseId`；最後一則只有 `toolResult` 時 `turn/start.input` 是空陣列。
+- [x] Claude Code 的請求帶 tool 歷史時，假 `claude` 收到 `--resume <run-dir>/history.jsonl` 與 `--input-format stream-json`；檔案內容依序是歷史的每一則訊息，`tool_use` 名稱有 `mcp__t__` 前綴、id 等於 `toolUseId`，最後一則的 `tool_result` 與 `isVirtual` 那一行也在裡面；最後一則只有 `toolResult` 時 stdin 那一行的 `content` 是空陣列。設定資料夾沒有多出任何檔案。
+- [x] `toolSpec.strict` 是 `true` 時回〈3. 需求邏輯〉寫的 `validation` 訊息，`false` 時通過檢查。
+- [x] Codex 的 `toolSpec` 沒有 `description` 時，`thread/start` 的 `dynamicTools` 那一項帶空字串的 `description`。
+- [x] `make acceptance`：Claude Code 與 Codex CLI 各跑一個兩輪的工具迴圈。第一輪問天氣、給一個 `get_weather` 工具，回應的 `stopReason` 是 `tool_use`，`toolUse.name` 是 `get_weather`、input 有 `city`；第二輪送回含標記字串的 `toolResult`，回應的 `stopReason` 是 `end_turn`，文字含那個標記字串。
+- [x] `make acceptance`：Claude Code 的工具名稱是 64 個字元時，第一輪照樣回 `tool_use`。
+- [x] `make acceptance`：Claude Code 與 Codex CLI 各問一個需要三個工具呼叫的問題（比較三個城市的天氣），第一輪的 `toolUse` 超過一個；送回每個呼叫各自的標記字串後，第二輪的回答含每一個標記。
+- [x] `make acceptance`：每個工具請求結束後 5 秒內，沒有殘留的 `claude`、`codex` 或 `agent-cli-adapters mcp-tools` 程序。
+- [x] `make acceptance`：Claude Code 拿掉 `--safe-mode` 時，用一份有標記檔 MCP 伺服器、在 `CLAUDE.md` 寫了標記字句的設定資料夾跑工具請求，標記檔不存在，回答裡也沒有那句標記字句。
+- [x] 經過 Floci 2.7.0 的正式執行檔用 `scripts/acceptance/floci-converse.py`：Converse、ConverseStream、InvokeModel（`claude` 用 Anthropic body，`codex` 用 OpenAI body）各跑一次兩輪的工具迴圈，都通過。
+- [x] 用 Strands 寫一個有兩個工具的 agent，經過 Floci 對 `claude` 與 `codex` 各跑完一次工具迴圈，答案用到工具的結果。
+- [x] 用 LangChain 的 `ChatBedrockConverse.with_structured_output`（它送 `toolChoice.tool`），經過 Floci 對 `claude` 與 `codex` 各拿回一個符合 schema 的物件。
 
 ## 6. 開放問題
 - 無

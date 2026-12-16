@@ -9,7 +9,7 @@ notes: "有工具的請求要拿掉 --safe-mode，改靠 --setting-sources=、--
 
 ## Context and Problem Statement
 
-呼叫端在 Converse body 的 `toolConfig` 定義工具，模型決定呼叫時，Bedrock 回 `toolUse` 與 `stopReason: tool_use`，由呼叫端執行工具、下一個請求送回 `toolResult`（#30，[PRD](../PRD/2026-12-16-client-side-tools.md)）。Claude Code 轉接器現在用 `--tools ""` 關掉所有工具、看到 `toolConfig` 就回 `validation`。要讓 Claude Code 的模型「看得到呼叫端的工具、能決定呼叫、但不真的執行」，工具該從哪裡交給 Claude Code？
+呼叫端在 Converse body 的 `toolConfig` 定義工具，模型決定呼叫時，Bedrock 回 `toolUse` 與 `stopReason: tool_use`，由呼叫端執行工具、下一個請求送回 `toolResult`（#30，[PRD](../PRD/__ARCHIVED__/2026-12-16-client-side-tools.md)）。Claude Code 轉接器現在用 `--tools ""` 關掉所有工具、看到 `toolConfig` 就回 `validation`。要讓 Claude Code 的模型「看得到呼叫端的工具、能決定呼叫、但不真的執行」，工具該從哪裡交給 Claude Code？
 
 Floci 的 cli 協定 v1 是一個請求執行一次轉接器：轉接器讀完 stdin、印完事件就結束，沒有辦法在同一個程序裡等呼叫端執行完工具再接著回答。所以這一輪一定在模型要呼叫工具的那一刻結束，問題只剩下工具怎麼交給 Claude Code。
 
@@ -76,6 +76,6 @@ Claude Code 2.1.329 實測支持這個做法：工具在 Claude Code 裡叫 `mcp
 
 ## More Information
 
-* 需求與驗收條件：[PRD](../PRD/2026-12-16-client-side-tools.md)。
+* 需求與驗收條件：[PRD](../PRD/__ARCHIVED__/2026-12-16-client-side-tools.md)。
 * Codex CLI 不需要這個做法：app-server 有原生的 `dynamicTools`，換上轉接器改過的型號清單（[`codex.md`](../spec/codex.md)〈關掉 Codex 自己的工具〉）之後，模型直接看到呼叫端的工具，怎麼接見 PRD。
 * 相關 issue：#30（這個功能）、#28 與 PR #32（真實的停止原因）、#31（多輪歷史原生傳給 CLI）。tool 歷史怎麼交給 Claude Code 不在這份 ADR：PRD 用轉接器寫在執行資料夾的歷史檔加 `--resume` 原生重播，因為 `--input-format stream-json` 實測不會把 assistant 行放進模型的上下文。
