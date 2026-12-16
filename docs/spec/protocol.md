@@ -21,8 +21,8 @@
 | 型號 ID | `model_id` | 轉接請求的 `modelId`，Floci 從呼叫端的 URL 原樣轉來 |
 | 設定檔型號 ID | `profile_model_ids` | 轉接請求的 `profileModelIds`：`modelId` 是應用程式推論設定檔 ARN 時，設定檔裡每個型號的型號 ID，照設定檔的順序，可能重複；其他型號 ID 不帶這個欄位 |
 | CLI 型號 | `cli_model` | 轉接器換算後交給 CLI 的型號名稱 |
-| 呼叫端的工具 | `caller_tools` | Converse body 的 `toolConfig.tools` 裡的 `toolSpec`。由呼叫端執行，轉接器與 CLI 都不執行 `[待實作: 2026-12-16-client-side-tools]` |
-| 工具歷史 | `tool_history` | `messages` 裡的 `toolUse` 與 `toolResult` 區塊 `[待實作: 2026-12-16-client-side-tools]` |
+| 呼叫端的工具 | `caller_tools` | Converse body 的 `toolConfig.tools` 裡的 `toolSpec`。由呼叫端執行，轉接器與 CLI 都不執行 |
+| 工具歷史 | `tool_history` | `messages` 裡的 `toolUse` 與 `toolResult` 區塊 |
 | 執行資料夾 | `run_dir` | 轉接器每次執行自己建的暫存資料夾，CLI 在這裡啟動，結束時刪掉 |
 | CLI 程序群組 | `cli_process_group` | 轉接器啟動 CLI 時開的新程序群組，CLI 與它開的子程序都在裡面 |
 
@@ -37,7 +37,7 @@ agent-cli-adapters --version
 agent-cli-adapters --help
 ```
 
-另外有一個不列在 `--help` 的子指令 `mcp-tools <檔案>`，只由 Claude Code 執行（[`claude.md`](./claude.md)〈有工具時怎麼啟動〉）。 `[待實作: 2026-12-16-client-side-tools]`
+另外有一個不列在 `--help` 的子指令 `mcp-tools <檔案>`，只由 Claude Code 執行（[`claude.md`](./claude.md)〈有工具時怎麼啟動〉）。
 
 | 參數 | 子指令 | 預設 | 作用 |
 |---|---|---|---|
@@ -95,12 +95,12 @@ sequenceDiagram
 | 3 | `operation` 是字串 `Converse` 或 `ConverseStream` | `Unsupported operation <原始的 JSON 值，沒有時寫 missing>; expected Converse or ConverseStream.` |
 | 4 | `modelId` 是非空字串，`request` 是 JSON 物件 | `The request is missing modelId or request.` |
 | 5 | Converse body 沒有不支援的欄位（見下表）；`system` 是區塊的陣列；每個區塊是物件、`text` 是字串 | `<欄位路徑> is not supported by agent-cli-adapters yet.`；`system is not a list of system blocks.`；`<區塊路徑> is not a valid content block.` |
-| 5a | `toolConfig` 合格，見〈呼叫端的工具〉 `[待實作: 2026-12-16-client-side-tools]` | 見那一節 |
+| 5a | `toolConfig` 合格，見〈呼叫端的工具〉 | 見那一節 |
 | 6 | `messages` 是非空的陣列 | `The request has no messages.` |
 | 7 | 每則訊息是物件、`content` 是陣列，`role` 是 `user` 或 `assistant`，從第一則開始檢查 | `messages[<i>] is not a valid message.`；`messages[<i>].role must be user or assistant.` |
 | 8 | 最後一則的 `role` 是 `user` | `The last message must come from the user.` |
-| 9 | 最後一則的文字不是空的，也不是只有空白；或至少有一個 `toolResult` `[待實作: 2026-12-16-client-side-tools]` | `The last message has no text.` |
-| 9a | 工具歷史合格，見〈呼叫端的工具〉 `[待實作: 2026-12-16-client-side-tools]` | 見那一節 |
+| 9 | 最後一則的文字不是空的，也不是只有空白；或至少有一個 `toolResult` | `The last message has no text.` |
+| 9a | 工具歷史合格，見〈呼叫端的工具〉 | 見那一節 |
 | 10 | 型號 ID 換得到 CLI 型號（〈型號 ID 怎麼換算〉） | 見那一節 |
 
 欄位路徑用 Converse body 裡的 JSON 路徑，陣列索引從 0 開始，例如 `toolConfig`、`messages[1].content[0].image`、`system[0].guardContent`。`<i>` 也從 0 開始。
@@ -115,7 +115,7 @@ sequenceDiagram
 
 照收但不做任何事的欄位：`messages`、`system` 以外，只有 `inferenceConfig`、`requestMetadata`、`performanceConfig`、`serviceTier`、`additionalModelResponseFieldPaths`。區塊裡的 `cachePoint` 也照收（CLI 自己管快取）。`inferenceConfig` 的 `maxTokens`、`stopSequences`、`temperature`、`topP` 都沒有交給 CLI 的地方，回答不會被截斷。
 
-`toolConfig`、`toolUse`、`toolResult` 的規則見〈呼叫端的工具〉。 `[待實作: 2026-12-16-client-side-tools]`還沒做好的轉接器遇到這三個時，跟上表一樣回不支援。
+`toolConfig`、`toolUse`、`toolResult` 的規則見〈呼叫端的工具〉。
 
 *  **`guardrailConfig` 擋下而不忽略**：忽略的話，呼叫端會以為內容有經過 guardrail 過濾。
 *  **不認得的欄位也擋下**：Bedrock 之後新增的欄位可能改變回答的意思，照收不理會讓呼叫端以為它生效了。
@@ -138,7 +138,7 @@ User: <最後一則的文字>
 
 對話稿只從 stdin（Claude Code）或 JSON-RPC 的參數（Codex）交給 CLI，**不得（MUST NOT）** 放進指令參數：參數用 `ps` 就看得到，太長會超過作業系統的參數長度上限，以 `-` 開頭的文字還會被 CLI 當成旗標。
 
-### 呼叫端的工具 `[待實作: 2026-12-16-client-side-tools]`
+### 呼叫端的工具
 
 呼叫端在 `toolConfig` 定義工具，模型決定呼叫時，轉接器把呼叫印成工具區塊、以 `stopReason: tool_use` 結束。工具由呼叫端執行，結果放在下一個轉接請求的 `toolResult`。**轉接器與 CLI 都不得（MUST NOT）執行呼叫端的工具**：轉接器跑在使用者自己的電腦上，執行的話等於讓模型直接操作那台電腦。
 
@@ -287,14 +287,14 @@ stdout 只印事件，一行一個 JSON 物件，**每印一行就整行寫出�
 | 時機 | 印的事件 |
 |---|---|
 | CLI 給出一段回答文字 | `{"contentBlockDelta": {"contentBlockIndex": <n>, "delta": {"text": "<這一段>"}}}` |
-| 模型呼叫一個呼叫端的工具 `[待實作: 2026-12-16-client-side-tools]` | `{"contentBlockStart": {"contentBlockIndex": <n>, "start": {"toolUse": {"toolUseId": "<id>", "name": "<name>"}}}}`；參數一段或好幾段的 `{"contentBlockDelta": {"contentBlockIndex": <n>, "delta": {"toolUse": {"input": "<JSON 的片段>"}}}}`；`{"contentBlockStop": {"contentBlockIndex": <n>}}` |
+| 模型呼叫一個呼叫端的工具 | `{"contentBlockStart": {"contentBlockIndex": <n>, "start": {"toolUse": {"toolUseId": "<id>", "name": "<name>"}}}}`；參數一段或好幾段的 `{"contentBlockDelta": {"contentBlockIndex": <n>, "delta": {"toolUse": {"input": "<JSON 的片段>"}}}}`；`{"contentBlockStop": {"contentBlockIndex": <n>}}` |
 | CLI 正常結束 | `{"messageStop": {"stopReason": "<停止原因>"}}`，見〈停止原因〉 |
 | CLI 回報了用量，在 `messageStop` 之後 | `{"metadata": {"usage": {"inputTokens": <n>, "outputTokens": <n>, "totalTokens": <n>}}}` |
 | 失敗 | `{"error": {"kind": "<錯誤種類>", "message": "<訊息>"}}`，見〈錯誤種類怎麼選〉 |
 
 兩種 operation 印一樣的事件，`Converse` 由 Floci 組成完整回應。純文字的區塊不印 `contentBlockStart`，`messageStart` 與 `contentBlockStop` 由 Floci 補上。CLI 沒有回報用量時不印 `metadata`，Floci 會補 0。`totalTokens` 一律是 `inputTokens` 加 `outputTokens`。
 
-區塊依印出的順序從 0 編號，不印的區塊（例如 Claude Code 的思考）不佔編號。文字後面接著工具區塊時，先印文字區塊的 `contentBlockStop`，其他時候文字區塊照舊不印。一個工具區塊的參數片段接起來一定是一個 JSON 物件，沒有參數時是 `{}`。 `[待實作: 2026-12-16-client-side-tools]`
+區塊依印出的順序從 0 編號，不印的區塊（例如 Claude Code 的思考）不佔編號。文字後面接著工具區塊時，先印文字區塊的 `contentBlockStop`，其他時候文字區塊照舊不印。一個工具區塊的參數片段接起來一定是一個 JSON 物件，沒有參數時是 `{}`。
 
 stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log 與除錯訊息：Floci 讀到不認得的一行會讓整個轉接請求失敗。
 
@@ -307,7 +307,7 @@ stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log �
 | `end_turn` | 回答講完了 | Claude Code 的 `end_turn`；Codex 正常結束的 turn；CLI 沒給停止原因時 |
 | `max_tokens` | 到了輸出長度上限，回答被截斷 | Claude Code 的 `max_tokens` |
 | `stop_sequence` | 碰到停止字串 | Claude Code 的 `stop_sequence` |
-| `tool_use` | 模型要呼叫工具 | Claude Code 的 `tool_use`；Codex 這一輪有工具呼叫時 `[待實作: 2026-12-16-client-side-tools]` |
+| `tool_use` | 模型要呼叫工具 | Claude Code 的 `tool_use`；Codex 這一輪有工具呼叫時 |
 | `content_filtered` | 模型拒絕回答 | Claude Code 的 `refusal` |
 | `model_context_window_exceeded` | 輸入加輸出超過型號的 context window | Claude Code 的 `model_context_window_exceeded` |
 | `guardrail_intervened` | guardrail 擋下 | 不會出現：Converse body 帶 `guardrailConfig` 時轉接器直接回錯誤 |
@@ -346,9 +346,9 @@ stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log �
 |---|---|
 | CLI 回報了錯誤，但不在上面任何一類 | `<CLI 名稱> failed: it reported <錯誤代碼>.`，錯誤代碼見各 CLI 的 spec，沒有代碼時寫 `an error` |
 | CLI 沒給最後結果就結束 | `<CLI 名稱> failed: it ended without a final result (exit code <n>).` |
-| 強制用工具，但模型沒有呼叫任何工具 `[待實作: 2026-12-16-client-side-tools]` | `<CLI 名稱> failed: it did not call a tool, although toolChoice requires one.` |
-| `toolChoice.tool` 指定了工具，但模型呼叫別的 `[待實作: 2026-12-16-client-side-tools]` | `<CLI 名稱> failed: it called a tool other than the one toolChoice requires.` |
-| 模型呼叫的工具不在 `toolConfig` 裡 `[待實作: 2026-12-16-client-side-tools]` | `<CLI 名稱> failed: it called a tool it was not given.` |
+| 強制用工具，但模型沒有呼叫任何工具 | `<CLI 名稱> failed: it did not call a tool, although toolChoice requires one.` |
+| `toolChoice.tool` 指定了工具，但模型呼叫別的 | `<CLI 名稱> failed: it called a tool other than the one toolChoice requires.` |
+| 模型呼叫的工具不在 `toolConfig` 裡 | `<CLI 名稱> failed: it called a tool it was not given.` |
 | CLI 拒絕了轉接器送的 JSON-RPC 請求（只有 Codex） | `<CLI 名稱> failed: it rejected the <方法名稱> request.` |
 
 已經印過 `contentBlockDelta` 之後才失敗，照樣印錯誤事件，Floci 會把它轉成串流例外。這一版不用 `timeout`：逾時由 Floci 判斷，轉接器只會收到 SIGTERM。
@@ -404,7 +404,7 @@ Floci 在轉接器沒有印錯誤事件就失敗時（非 0 結束、輸出不�
 | `model_substituted` | warn | `cli`、`model_id`、`profile_model_id`（換算的是 `profileModelIds` 的第一個時才有）、`cli_model`，見〈型號 ID 怎麼換算〉 |
 | `cli_output_unparsable` | warn | `cli`、`line_number` |
 | `cli_stop_reason_unmapped` | warn | `cli`、`stop_reason`（CLI 回報的原始值） |
-| `codex_raw_events_missing` | warn | `cli`，見 [`codex.md`](./codex.md)〈通知怎麼轉成事件〉 `[待實作: 2026-12-16-client-side-tools]` |
+| `codex_raw_events_missing` | warn | `cli`，見 [`codex.md`](./codex.md)〈通知怎麼轉成事件〉 |
 | `cli_started` | debug | `cli`、`cli_model`、`operation`、`request_id` |
 | `cli_finished` | debug | `cli`、`duration_ms`、`input_tokens`、`output_tokens` |
 | `run_dir_remove_failed` | warn | `error` |

@@ -21,6 +21,7 @@ func TestAcceptanceCodexToolRoundTrip(t *testing.T) {
 		}
 		return r
 	})
+	conformance.AssertNothingLeft(t, "models.json")
 }
 
 func TestAcceptanceCodexRequiredTool(t *testing.T) {

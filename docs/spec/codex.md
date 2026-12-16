@@ -110,7 +110,7 @@ Codex 給模型哪些工具，除了旗標還看它的型號清單。**只用上
 *  **空白行**：略過，不記 log。
 *  **app-server 在結束之前就關掉 stdout**：`modelError`，訊息 `Codex CLI failed: it ended without a final result (exit code <n>).`。
 
-### 呼叫端的工具怎麼交給 Codex `[待實作: 2026-12-16-client-side-tools]`
+### 呼叫端的工具怎麼交給 Codex
 
 Converse body 有 `toolConfig` 時，往來多了兩個地方：
 
@@ -149,7 +149,7 @@ Converse body 有 `toolConfig` 時，往來多了兩個地方：
 | `error` 或 `turn/completed` 的 `params` 讀不懂 | `modelError`：`Codex CLI failed: it reported an error.`，結束。不結束的話要等到 Floci 逾時 |
 | 其他通知 | 不處理 |
 
-有呼叫端的工具時，另外處理這幾則： `[待實作: 2026-12-16-client-side-tools]`
+有呼叫端的工具時，另外處理這幾則：
 
 | 通知或請求 | 轉接器的動作 |
 |---|---|

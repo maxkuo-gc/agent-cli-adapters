@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 
 func TestAcceptanceClaudeToolRoundTrip(t *testing.T) {
 	conformance.ToolRoundTrip(t, func(body map[string]any) conformance.Result { return runRealClaude(t, body) })
-	assertNoToolServers(t)
+	conformance.AssertNothingLeft(t, "system.txt", "tools.json")
 }
 
 func TestAcceptanceClaudeRequiredTool(t *testing.T) {
@@ -155,27 +155,4 @@ func TestAcceptanceClaudeSendsOnlyCallerTools(t *testing.T) {
 			t.Errorf("the model was offered %v, want only the caller's tool", offered)
 		}
 	})
-}
-
-// assertNoToolServers fails when a stub server outlives its request.
-func assertNoToolServers(t *testing.T) {
-	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		out, err := exec.Command("ps", "-axo", "command").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(out), self+" "+mcptools.Subcommand) {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("a stub MCP server is still running")
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
 }

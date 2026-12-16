@@ -37,7 +37,7 @@
 | `--setting-sources=` | 不讀任何層級的 `settings.json` |
 | `--strict-mcp-config`、`--safe-mode` | 不載入使用者設定的 MCP 伺服器與 plugin |
 | `--disable-slash-commands`、`--no-chrome` | 不啟用 slash command 與瀏覽器整合 |
-| `--permission-mode dontAsk` | 不在執行中詢問權限，直接拒絕。沒有工具時不會用到；有呼叫端的工具時，是它在呼叫送到工具伺服器之前擋下來 `[待實作: 2026-12-16-client-side-tools]` |
+| `--permission-mode dontAsk` | 不在執行中詢問權限，直接拒絕。沒有工具時不會用到；有呼叫端的工具時，是它在呼叫送到工具伺服器之前擋下來 |
 | `--no-session-persistence` | 不把這次對話存進 Claude Code 的對話紀錄 |
 | `--output-format stream-json --verbose --include-partial-messages` | 逐段輸出回答，見〈輸出怎麼讀〉 |
 | `--max-turns 1` | 只跑一回合 |
@@ -47,7 +47,7 @@
 
 > **沒有呼叫端的工具、用使用者自己的 `~/.claude` 時，`--safe-mode`、`--setting-sources=`、`--strict-mcp-config` 是唯一擋住使用者 MCP 伺服器與 plugin 的東西：少了任何一個，使用者的工具就可能出現在送給模型的請求裡，回答照常成功，不會有任何錯誤。** 這三個旗標擋不擋得住使用者設定的 MCP 伺服器，只在空的設定資料夾實測過，用有 MCP 伺服器的 `~/.claude` 還沒驗證（未驗證）；驗證方式同 [`codex.md`](./codex.md)〈關掉使用者的 MCP 伺服器〉的標記檔做法，列在驗收步驟裡。
 
-### 有工具時怎麼啟動 `[待實作: 2026-12-16-client-side-tools]`
+### 有工具時怎麼啟動
 
 Converse body 有 `toolConfig` 時，`claude` 的參數有兩處不同，其他照〈怎麼啟動 claude〉：
 
@@ -79,7 +79,7 @@ Converse body 有 `toolConfig` 時，`claude` 的參數有兩處不同，其他�
 
 init 行（`type` 是 `system`、`subtype` 是 `init`）的 `mcp_servers` 裡，`t` 不在或 `status` 不是 `connected` 時，回 `internal`：`agent-cli-adapters could not start its tool server for Claude Code.`，結束。不結束的話，模型看不到任何工具，會當成沒有工具來回答。伺服器晚 3 秒才啟動時，Claude Code 會等它（2.1.337 實測）。
 
-### 工具歷史怎麼交給 Claude Code `[待實作: 2026-12-16-client-side-tools]`
+### 工具歷史怎麼交給 Claude Code
 
 `messages` 有工具歷史時，不從 stdin 交對話稿，改成在執行資料夾寫一份 `history.jsonl`，`claude` 多加 `--input-format stream-json --resume <執行資料夾>/history.jsonl`（絕對路徑）。Claude Code 把檔案裡的訊息當成自己經歷過的對話，原樣送給模型。有 `toolConfig` 但沒有工具歷史時，照舊用對話稿。
 
@@ -120,15 +120,15 @@ stdout 一行一個 JSON，依 `type` 處理：
 | `stream_event`，`event.type` 是 `content_block_delta`、`event.delta.type` 是 `text_delta` | 把 `event.delta.text` 印成一個 `contentBlockDelta` |
 | `stream_event`，`event.type` 是 `message_delta`、`event.delta.stop_reason` 不是 `null` | 不印，記下 `stop_reason`，有好幾則時用最後一則（〈停止原因怎麼換算〉） |
 | 其他 `stream_event` | 不印。包括 `message_start`、`content_block_start`、`content_block_stop`、`message_stop`，以及 `delta.type` 是 `thinking_delta`、`signature_delta` 的 `content_block_delta` |
-| `stream_event`，`event.type` 是 `content_block_start`、`content_block.type` 是 `tool_use` `[待實作: 2026-12-16-client-side-tools]` | 印 `contentBlockStart`：`toolUseId` 是 `content_block.id`，`name` 是去掉 `mcp__t__` 的名稱。名稱不是呼叫端的工具時回 `modelError`（[`protocol.md`](./protocol.md)〈錯誤種類怎麼選〉），結束 |
-| 工具區塊裡的 `content_block_delta`，`delta.type` 是 `input_json_delta` `[待實作: 2026-12-16-client-side-tools]` | `partial_json` 不是空字串就印成一段參數 |
-| 工具區塊的 `content_block_stop` `[待實作: 2026-12-16-client-side-tools]` | 一段參數都沒印過就先印 `{}`，再印 `contentBlockStop` |
-| 印過工具區塊之後，`message_delta` 的 `stop_reason` 是 `tool_use` `[待實作: 2026-12-16-client-side-tools]` | 印 `messageStop`。之後只等 `result` 行，其他的行都不看 |
-| 已經因為 `tool_use` 印過 `messageStop` 之後的 `result`，不管 `is_error` `[待實作: 2026-12-16-client-side-tools]` | 印 `metadata` 的用量，結束。這時的 result 行是 `is_error: true`、`subtype: error_max_turns`，是 `--max-turns 1` 的正常結果，沒有多呼叫一次模型（2.1.329 與 2.1.337 實測）。模型的回應在 `message_delta` 就完整了，所以這一行說什麼都不改變結果。stdout 先關閉時不印 `metadata`，照樣算成功 |
+| `stream_event`，`event.type` 是 `content_block_start`、`content_block.type` 是 `tool_use` | 印 `contentBlockStart`：`toolUseId` 是 `content_block.id`，`name` 是去掉 `mcp__t__` 的名稱。名稱不是呼叫端的工具時回 `modelError`（[`protocol.md`](./protocol.md)〈錯誤種類怎麼選〉），結束 |
+| 工具區塊裡的 `content_block_delta`，`delta.type` 是 `input_json_delta` | `partial_json` 不是空字串就印成一段參數 |
+| 工具區塊的 `content_block_stop` | 一段參數都沒印過就先印 `{}`，再印 `contentBlockStop` |
+| 印過工具區塊之後，`message_delta` 的 `stop_reason` 是 `tool_use` | 印 `messageStop`。之後只等 `result` 行，其他的行都不看 |
+| 已經因為 `tool_use` 印過 `messageStop` 之後的 `result`，不管 `is_error` | 印 `metadata` 的用量，結束。這時的 result 行是 `is_error: true`、`subtype: error_max_turns`，是 `--max-turns 1` 的正常結果，沒有多呼叫一次模型（2.1.329 與 2.1.337 實測）。模型的回應在 `message_delta` 就完整了，所以這一行說什麼都不改變結果。stdout 先關閉時不印 `metadata`，照樣算成功 |
 | `rate_limit_event` | 記下 `rate_limit_info.status` 與 `resetsAt`，失敗時判斷額度用（〈失敗怎麼分類〉） |
 | `result`，`is_error` 是 false | 印 `messageStop`（`stopReason` 見〈停止原因怎麼換算〉），再印 `metadata` 的用量，結束。前面一段文字都沒印過、`result` 卻有文字時，先把 `result` 印成一個 `contentBlockDelta` |
 | `result`，`is_error` 是 true | 照〈失敗怎麼分類〉印錯誤事件，結束 |
-| `assistant`、`user`、`system`，或其他 `type` | 不印；完整的 assistant 訊息已經逐段印過。有工具時也不能看到 `assistant` 行就結束：它在 `content_block_stop` 之前就出現，後面可能還有別的工具區塊 `[待實作: 2026-12-16-client-side-tools]` |
+| `assistant`、`user`、`system`，或其他 `type` | 不印；完整的 assistant 訊息已經逐段印過。有工具時也不能看到 `assistant` 行就結束：它在 `content_block_stop` 之前就出現，後面可能還有別的工具區塊 |
 | 不是合法 JSON | 跳過這一行，記一筆 `cli_output_unparsable`。是 JSON 但有欄位型別不對時不跳過，其他欄位照用 |
 
 用量從 result 行的 `usage` 算：
@@ -158,7 +158,7 @@ stdout 一行一個 JSON，依 `type` 處理：
 
 這張表除了 `end_turn`、`tool_use` 與 `max_tokens`，只在假的 CLI 上驗證過。目前實際上只會看到其中幾個：
 
-*  **`tool_use` 只在有呼叫端的工具時出現**：轉接器用 `--tools ""` 關掉 Claude Code 自己的工具。 `[待實作: 2026-12-16-client-side-tools]`
+*  **`tool_use` 只在有呼叫端的工具時出現**：轉接器用 `--tools ""` 關掉 Claude Code 自己的工具。
 *  **`stop_sequence` 不會出現**：Claude Code 沒有參數可以交停止字串，`inferenceConfig.stopSequences` 照收不用。
 *  **到了輸出長度上限是失敗，不是 `max_tokens`**：Claude Code 2.1.337 實測（用環境變數把上限設成 60 個 token），`message_delta` 帶 `max_tokens`，但 Claude Code 會自己接著重試，共 4 次，最後 result 行 `is_error` 為 true。呼叫端先收到部分文字，再收到 `modelError`。
 

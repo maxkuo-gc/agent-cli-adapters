@@ -2,8 +2,10 @@ package conformance
 
 import (
 	"encoding/json"
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ToolCall is a tool call in a run's output.
@@ -133,5 +135,33 @@ func RequiredTool(t *testing.T, run func(body map[string]any) Result) {
 		if calls, text := r.ToolCalls(t), r.Text(t); r.Code != 0 || len(calls) == 0 || text != "" {
 			t.Errorf("toolChoice %s: exit code %d, tool calls %+v, text %q; stdout:\n%s", choice, r.Code, calls, text, r.Stdout)
 		}
+	}
+}
+
+// AssertNothingLeft fails when a process that was given one of files in a run
+// directory still runs 5 seconds later: the CLI, or the stub MCP server.
+func AssertNothingLeft(t *testing.T, files ...string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		out, err := exec.Command("ps", "-axww", "-o", "command").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var left []string
+		for _, line := range strings.Split(string(out), "\n") {
+			for _, file := range files {
+				if strings.Contains(line, "/agent-cli-adapters-") && strings.Contains(line, "/"+file) {
+					left = append(left, line)
+				}
+			}
+		}
+		if len(left) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still running:\n%s", strings.Join(left, "\n"))
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }
