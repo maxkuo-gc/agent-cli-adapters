@@ -20,7 +20,7 @@ func TestWriterStopsAfterError(t *testing.T) {
 		t.Errorf("Fail() = %v, want the same error", got)
 	}
 	_ = w.Fail(Errorf(KindInternal, "second"))
-	if err := w.MessageStop(); err != nil {
+	if err := w.MessageStop(StopEndTurn); err != nil {
 		t.Errorf("MessageStop() after Fail = %v, want nil", err)
 	}
 	want := `{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"a <b> & c"}}}
@@ -52,5 +52,34 @@ func TestWriterRemembersWriteFailure(t *testing.T) {
 	}
 	if !errors.Is(w.Err(), ErrOutputClosed) {
 		t.Errorf("Err() = %v", w.Err())
+	}
+}
+
+func TestWriterMessageStopReason(t *testing.T) {
+	tests := []struct {
+		reason StopReason
+		want   string
+	}{
+		{StopEndTurn, "end_turn"},
+		{StopToolUse, "tool_use"},
+		{StopMaxTokens, "max_tokens"},
+		{StopSequence, "stop_sequence"},
+		{StopGuardrailIntervened, "guardrail_intervened"},
+		{StopContentFiltered, "content_filtered"},
+		{StopContextWindowExceeded, "model_context_window_exceeded"},
+		// An adapter that has no stop reason to report gets the default.
+		{"", "end_turn"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want+"/"+string(tt.reason), func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := NewWriter(&buf).MessageStop(tt.reason); err != nil {
+				t.Fatal(err)
+			}
+			want := `{"messageStop":{"stopReason":"` + tt.want + `"}}` + "\n"
+			if buf.String() != want {
+				t.Errorf("output = %q, want %q", buf.String(), want)
+			}
+		})
 	}
 }

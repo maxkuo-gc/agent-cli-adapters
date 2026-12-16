@@ -97,11 +97,13 @@ codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disabl
 | `account/rateLimits/updated` | 看 `params.rateLimits` 的 `primary` 與 `secondary` 兩個額度視窗，`usedPercent` 到 100 的那些取最晚的 `resetsAt`，額度用完時寫進訊息；沒有用完的視窗就不寫時間（欄位意義未驗證，沒有真的用完過） |
 | `error`，`params.willRetry` 是 true | 照〈失敗怎麼分類〉看是不是未登入，是就印錯誤事件、結束；不是就繼續等，app-server 會自己重試 |
 | `error`，`params.willRetry` 是 false | 照〈失敗怎麼分類〉印錯誤事件，結束 |
-| `turn/completed`，`params.turn.status` 是 `completed` | 印 `messageStop`，有記到用量就印 `metadata`，結束 |
+| `turn/completed`，`params.turn.status` 是 `completed` | 印 `messageStop`（`stopReason` 一律是 `end_turn`），有記到用量就印 `metadata`，結束 |
 | `turn/completed`，`params.turn.status` 是 `failed` | 照〈失敗怎麼分類〉看 `params.turn.error`，印錯誤事件，結束 |
 | `turn/completed`，其他 status | `modelError`：`Codex CLI failed: it reported <status 的值>.`，結束 |
 | `error` 或 `turn/completed` 的 `params` 讀不懂 | `modelError`：`Codex CLI failed: it reported an error.`，結束。不結束的話要等到 Floci 逾時 |
 | 其他通知 | 不處理 |
+
+`turn/completed` 只有 `status` 與 `error`，沒有停止原因的欄位（codex-cli 0.174.0 用 `codex app-server generate-json-schema` 產出的 schema 靜態查核），所以正常結束的 turn 一律回報 `end_turn`（[`protocol.md`](./protocol.md)〈停止原因〉）。Codex 因為安全政策擋下的回答（錯誤資訊是 `cyberPolicy`、`bioPolicy` 這類名稱）是 `failed` 的 turn，照〈失敗怎麼分類〉印錯誤事件，不換成 `content_filtered`。
 
 codex-cli 0.170.0 實測：用量通知在 `turn/completed` 之前送到；失敗時先送 `willRetry` 為 false 的 `error`，再送 `status` 是 `failed` 的 `turn/completed`，兩則的錯誤資訊相同。轉接器處理第一則就結束，不等第二則。
 
