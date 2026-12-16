@@ -15,7 +15,7 @@ agent-cli-adapters codex    # Codex CLI
 
 [Floci](https://github.com/floci-io/floci)（本機的 AWS 模擬器）的 Bedrock Runtime `cli` 後端，每個請求執行這支程式一次：從 stdin 交出請求，從 stdout 讀回 ConverseStream 事件。用 boto3 這類 SDK 呼叫 Bedrock 的程式，把 endpoint 指到 Floci，就能用你已經登入的 Claude 或 ChatGPT 訂閱回答。協定以 Floci 的 Bedrock Runtime 文件〈[CLI Backend](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md#cli-backend)〉為準。Floci 也會把 InvokeModel 與 InvokeModelWithResponseStream 的 body 轉成 Converse 呼叫，所以這兩個也能用：Anthropic Claude Messages 格式的 body 用 `claude`，`openai.*` 型號 ID 的 OpenAI Chat Completions 格式用 `codex`。
 
-**狀態：** 已發布，最新版本見 [Releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases)。Floci 2.7.0 起有 `cli` 後端，2.6.0 以前的版本沒有。轉接器回答純文字對話（系統提示、多輪歷史、串流）。帶工具、圖片、文件、結構化輸出或延伸思考的請求會回 `ValidationException`。
+**狀態：** 已發布，最新版本見 [Releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases)。Floci 2.7.0 起有 `cli` 後端，2.6.0 以前的版本沒有。轉接器回答純文字對話（系統提示、多輪歷史、串流），也支援[工具](#工具)，所以用 Strands、LangChain 寫的 agent 可以直接用。帶圖片、文件、`outputConfig` 或延伸思考的請求會回 `ValidationException`。
 
 ## 安裝
 
@@ -86,10 +86,20 @@ Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-hom
 | `--codex-home` | `codex` | 絕對路徑，設成 `CODEX_HOME`，預設 `$HOME/.codex` |
 | `--debug` | 兩個 | log 降到 debug，並把 CLI 的 stderr 轉到 stderr |
 
+### 工具
+
+在 `toolConfig` 定義工具，寫法跟 Bedrock 一樣。模型決定要呼叫哪些，轉接器把呼叫回給你的程式、`stopReason` 是 `tool_use`，由你的程式執行，再把結果送回來。轉接器與 CLI 都不執行工具。
+
+- 兩支 CLI 都可以在一個回應裡回好幾個呼叫。由模型決定，有時會分成兩輪。
+- `toolChoice` 的 `any` 與 `tool` 是用系統提示要求的，因為兩支 CLI 都沒辦法強制。模型沒照做時，請求會回 `ModelErrorException`。
+- 不支援：`systemTool`、`strict: true`，以及 `toolResult` 裡的圖片與文件。
+- 經過 Floci 2.7.0，用 Strands 與 LangChain（`with_structured_output`）驗過完整的工具迴圈。
+
 轉接器關掉了哪些東西：
 
-- Claude Code 執行時沒有工具，不讀設定檔，不載入 MCP 伺服器與 plugin，也不保存對話。
-- Codex 執行時用唯讀 sandbox，沒有 shell 與其他工具，thread 不保存。轉接器會讀你的 `config.toml`，但不會寫入，並關掉裡面每一個 MCP 伺服器；讀不到或解析不了就不執行。
+- Claude Code 執行時沒有它自己的工具，不讀設定檔，不載入你的 MCP 伺服器與 plugin，也不保存對話。請求帶工具時，轉接器會另外啟動一支自己的小 MCP 伺服器，只負責列出那些工具。
+- Codex 執行時用唯讀 sandbox，沒有它自己的工具，thread 不保存。轉接器會讀你的 `config.toml`，但不會寫入，並關掉裡面每一個 MCP 伺服器；讀不到或解析不了就不執行。
+- 有兩樣東西關不掉，模型看得到，回答裡就可能出現。Claude Code 每個請求都會附上你帳號的 email 與基本的系統資訊；Codex 會附上你全域的 `AGENTS.md`，不想送的話，用 `--codex-home` 指到另一個登入過、沒有這個檔的資料夾。
 - 兩支 CLI 都收不到 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`，也收不到 `PATH`、`HOME`、`USER`、`LOGNAME`、`LANG`、`LC_*`、`TMPDIR`、`TZ` 以外的變數，所以用的是你的訂閱登入。
 
 錯誤會以 Bedrock 的錯誤回傳：沒有登入是 `AccessDeniedException`，額度用完是 `ThrottlingException`，型號不存在或輸入太長是 `ValidationException`，CLI 沒有安裝是 `ServiceUnavailableException`。

@@ -40,6 +40,10 @@ make acceptance
 | `TestAcceptance*SignedOut` | 空的設定資料夾分類成 `accessDenied`；Codex 在 5 秒內，沒有等完 401 的重試 |
 | `TestAcceptanceCodexOffersNoTools` | 真的 Codex 送給模型的請求裡沒有任何工具，系統提示只有一份（用本機的假上游，不用登入、不用額度）。對照組：直接跑 `codex exec` 時請求裡有工具 |
 | `TestAcceptanceCodexAnswersInsteadOfUsingTools` | 要它執行指令時照樣回文字，沒有卡住 |
+| `TestAcceptance*ToolRoundTrip` | 呼叫端的工具跑完兩輪：第一輪一次回兩個以上的呼叫，第二輪的回答含每個結果的標記，沒有再呼叫工具，也沒有殘留的程序 |
+| `TestAcceptance*RequiredTool` | `toolChoice` 是 `any`、`tool` 時，問跟工具無關的問題也會呼叫工具，而且沒有文字 |
+| `TestAcceptanceClaudeLongToolName`、`TestAcceptanceCodexOffersOnlyCallerTools` | 64 個字元的工具名稱可以用；Codex 那一個同時確認請求裡只有呼叫端的工具 |
+| `TestAcceptanceClaudeSendsOnlyCallerTools` | 請求帶工具時，使用者的 `CLAUDE.md` 與 MCP 伺服器不在真的 Claude Code 送出的請求裡（用本機的假伺服器）。對照組：直接跑 `claude` 時兩個都在 |
 | `TestAcceptanceCodexTurnsOffMCPServers` | 對照組：直接開 app-server 時 `config.toml` 的標記檔 MCP 伺服器會啟動；經過轉接器則不會，`config.toml` 沒有被改 |
 
 失敗時：
@@ -50,6 +54,8 @@ make acceptance
 | `exit code 1` 加上 `modelError` | 加 `-run <測試名> -v` 重跑，看 stderr；CLI 升版改了輸出格式時，對照 [`../spec/claude.md`](../spec/claude.md) 或 [`../spec/codex.md`](../spec/codex.md) 的〈輸出怎麼讀〉〈通知怎麼轉成事件〉 |
 | `OffersNoTools` 列出了工具 | Codex 升版多了工具或換了欄位：用 `codex debug models` 看型號清單，把管那個工具的欄位加進 `internal/adapter/codex/catalog.go` |
 | `OffersNoTools` 的對照組失敗 | Codex 換了請求的格式，這個測試已經驗不到東西，要改 `offeredTools` 怎麼讀 |
+| `ToolRoundTrip` 第二輪又呼叫工具，或答案沒有標記 | CLI 讀不到重播的歷史，多半是格式變了：Claude Code 對照 [`../spec/claude.md`](../spec/claude.md)〈工具歷史怎麼交給 Claude Code〉，Codex 對照 [`../spec/codex.md`](../spec/codex.md)〈呼叫端的工具怎麼交給 Codex〉 |
+| `ToolRoundTrip` 只回一個呼叫 | 模型有時自己分兩輪，先重跑一次。Codex 的 log 有 `codex_raw_events_missing` 時，是這版拿掉了原始事件 |
 | MCP 測試的對照組失敗 | Codex 不再在開 thread 時啟動 MCP 伺服器，這個測試已經驗不到東西，要換驗證方式 |
 | 不存在的型號變成 `modelError` | CLI 改了錯誤文字或代碼，照新的輸出改〈失敗怎麼分類〉與測試 |
 
@@ -57,7 +63,7 @@ make acceptance
 
 ## 3. 經過 Floci 跑一次
 
-這一步確認轉接器在 Floci 的 `cli` 後端底下能用：Floci 執行指令的方式、環境變數放行清單、boto3 收到的回應。Floci 2.7.0 起的正式版有 `cli` 後端，但 release 只附 native 執行檔，所以下面從 `2.7.0` tag 編 JVM 版。
+這一步確認轉接器在 Floci 的 `cli` 後端底下能用：Floci 執行指令的方式、環境變數放行清單、boto3 收到的回應。Floci 2.7.0 起的正式版有 `cli` 後端，直接用它附的執行檔，不用自己編。
 
 1. 編轉接器：
 
@@ -65,14 +71,15 @@ make acceptance
    make build
    ```
 
-2. 建置 Floci。需要 JDK 25（不想裝進系統，可以解壓縮到任何資料夾，用 `JAVA_HOME` 指過去）：
+2. 下載 Floci 並核對 checksum。`darwin-arm64` 換成你的平台（`darwin-amd64`、`linux-amd64`、`linux-arm64`）：
 
    ```bash
-   git clone --branch 2.7.0 https://github.com/floci-io/floci.git && cd floci
-   ./mvnw -B -q package -DskipTests -Dcheckstyle.skip
+   gh release download 2.7.0 -R floci-io/floci -p floci-aws-darwin-arm64 -p sha256sums.txt
+   grep ' floci-aws-darwin-arm64$' sha256sums.txt | shasum -a 256 -c -
+   chmod +x floci-aws-darwin-arm64
    ```
 
-   成功時有 `target/quarkus-app/quarkus-run.jar`。
+   印出 `floci-aws-darwin-arm64: OK` 才繼續。
 
 3. 用 `cli` 後端啟動 Floci，`CLI_COMMAND` 是 `bin/agent-cli-adapters` 的絕對路徑：
 
@@ -80,23 +87,25 @@ make acceptance
    FLOCI_SERVICES_BEDROCK_RUNTIME_BACKEND=cli \
    FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_COMMAND=<repo>/bin/agent-cli-adapters \
    FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS=claude \
-   java -jar target/quarkus-app/quarkus-run.jar
+   ./floci-aws-darwin-arm64
    ```
 
-   等 log 出現 `Listening on: http://0.0.0.0:4566`。
+   等 log 出現 `Listening on: http://127.0.0.1:4566`。
 
 4. 另開一個終端機，在這個 repo 執行（需要 [uv](https://docs.astral.sh/uv/)，boto3 由腳本自己宣告）：
 
    ```bash
    scripts/acceptance/floci-converse.py --model-id us.anthropic.claude-sonnet-5-5-v1:0
+   scripts/acceptance/floci-agents.py --model-id us.anthropic.claude-sonnet-5-5-v1:0
    ```
 
-   三行都是 `ok`、結束碼 0 才算通過。
+   第一支檢查六項：三種純文字對話，以及經過 Converse、ConverseStream、InvokeModel 的工具迴圈。第二支讓 Strands 的 agent 跑完工具迴圈，並用 LangChain 的 `with_structured_output` 拿一個物件。每一行都是 `ok`、結束碼 0 才算通過。
 
 5. 停掉 Floci，把 `CLI_ARGS` 換成 `codex`（要用另一個 `CODEX_HOME` 時寫成 `codex,--codex-home,<資料夾>`）重新啟動，再跑一次。路徑有空白時只把值包進引號，例如 `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS="codex,--codex-home,$HOME/My Codex"`；整個 `"變數=值"` 包進引號的話，zsh 會把它當成指令名稱：
 
    ```bash
    scripts/acceptance/floci-converse.py --model-id openai.gpt-6-sol
+   scripts/acceptance/floci-agents.py --model-id openai.gpt-6-sol
    ```
 
 | 現象 | 原因 |
@@ -140,9 +149,9 @@ make acceptance
 
    只會列出 `volume floci-cli-logins /app/cli-logins`，以及 Floci 自己的 `/app/data`。
 
-5. 照指南第 4 節登入兩支 CLI，再跑一次第 3 步的指令：三行都是 `ok`。改成 Codex 的 `CLI_ARGS` 重建容器後，用 `--model-id openai.gpt-6-sol` 再跑一次。
+5. 照指南第 4 節登入兩支 CLI，再跑一次第 3 步的指令：六行都是 `ok`。改成 Codex 的 `CLI_ARGS` 重建容器後，用 `--model-id openai.gpt-6-sol` 再跑一次。
 
-6. `docker rm -f floci`，用同一個 volume 重新啟動，不登入直接跑第 3 步：三行都是 `ok`。
+6. `docker rm -f floci`，用同一個 volume 重新啟動，不登入直接跑第 3 步：六行都是 `ok`。
 
 7. 逾時：用 `-e FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_REQUEST_TIMEOUT_SECONDS=2` 重建容器，加 `--expect-timeout` 跑驗收腳本：
 
@@ -152,7 +161,7 @@ make acceptance
 
    印出 `timeout: ok (ModelTimeoutException after ...)` 才算通過。5 秒後 `docker exec floci sh -c 'ps -eo comm | grep -c -E "^(claude|codex)$"'` 印出 `0`。
 
-   **不要用第 3 步的指令驗逾時**：那三個請求很短，常常 2 秒內就回答完，沒有觸發逾時也照樣三行 `ok`，等於什麼都沒驗。`--expect-timeout` 改請模型寫一篇 600 字的故事，一定超過 2 秒。macOS 的 Podman 上，三次都在約 3 秒時拿到 `ModelTimeoutException`；同樣的設定跑第 3 步的指令，兩次裡有一次第一個請求在 2 秒內就完成了。
+   **不要用第 3 步的指令驗逾時**：那幾個請求很短，常常 2 秒內就回答完，沒有觸發逾時也照樣六行 `ok`，等於什麼都沒驗。`--expect-timeout` 改請模型寫一篇 600 字的故事，一定超過 2 秒。macOS 的 Podman 上，三次都在約 3 秒時拿到 `ModelTimeoutException`；同樣的設定跑第 3 步的指令，兩次裡有一次第一個請求在 2 秒內就完成了。
 
 ---
 

@@ -63,7 +63,7 @@ Codex 給模型哪些工具，除了旗標還看它的型號清單。**只用上
 | `multi_agent_version` | `"disabled"` | `spawn_agent`、`send_message` 等協作工具，與請求裡約 2,600 個字元的協作說明 |
 | `experimental_supported_tools` | `[]` | `sleep` 這類實驗性的工具 |
 | `shell_type`、`apply_patch_tool_type`、`supports_search_tool` | `"disabled"`、`null`、`false` | 執行指令、改檔案、搜尋工具 |
-| `use_responses_lite` | `false` | 不是工具。是 `true` 而且沒有工具可以列時，Codex 會把系統提示送兩次 |
+| `use_responses_lite` | `false` | 不是工具。是 `true` 時，沒有工具可以列的請求會把系統提示送兩次，有工具的請求一次只能呼叫一個工具（送出的 `parallel_tool_calls` 是 `false`） |
 
 改完之後，三個版本送給模型的請求都沒有任何工具，系統提示與對話稿各只有一份。真的後端接受這份清單（0.170.0、0.178.0，`gpt-6-sol` 與 `gpt-5.6-luna`），同一個請求的輸入 token 從 5,332 降到 1,533（0.170.0，各一次）。
 
@@ -92,7 +92,7 @@ Codex 給模型哪些工具，除了旗標還看它的型號清單。**只用上
 
 ### JSON-RPC 的往來
 
-轉接器依序送下面四則，每個請求等到它的回應才送下一則。`id` 依序是 1、2、3。
+轉接器依序送下面四則，每個請求等到它的回應才送下一則。`id` 從 1 開始依序加 1。有呼叫端的工具時多一則，見〈呼叫端的工具怎麼交給 Codex〉。
 
 | 順序 | 訊息 | 內容 |
 |---|---|---|
@@ -110,6 +110,30 @@ Codex 給模型哪些工具，除了旗標還看它的型號清單。**只用上
 *  **空白行**：略過，不記 log。
 *  **app-server 在結束之前就關掉 stdout**：`modelError`，訊息 `Codex CLI failed: it ended without a final result (exit code <n>).`。
 
+### 呼叫端的工具怎麼交給 Codex
+
+Converse body 有 `toolConfig` 時，往來多了兩個地方：
+
+| 訊息 | 多了什麼 |
+|---|---|
+| `thread/start` | `dynamicTools`：每個工具一項 `{"type": "function", "name", "description", "inputSchema"}`，沒有描述時 `description` 是空字串；`experimentalRawEvents: true` |
+| `thread/inject_items`（請求），在 `thread/start` 與 `turn/start` 之間 | `threadId` 與 `items`，內容是〈對話怎麼重播〉。沒有東西要重播時不送 |
+
+有了〈關掉 Codex 自己的工具〉的型號清單，模型直接看到這些工具，名稱就是原名（codex-cli 0.170.0、0.174.0、0.178.0 實測；64 個字元、含 `-` 的名稱與空的描述都可以）。
+
+#### 對話怎麼重播
+
+有 `toolConfig` 時不用對話稿。最後一則以外的訊息照順序變成項目，最後一則的 `toolResult` 也是：
+
+| 內容 | 項目 |
+|---|---|
+| user 的文字 | `{"type": "message", "role": "user", "content": [{"type": "input_text", "text"}]}` |
+| assistant 的文字 | `{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text"}]}` |
+| `toolUse` | `{"type": "function_call", "name", "arguments", "call_id"}`，`arguments` 是 `input` 的 JSON 文字，`call_id` 是 `toolUseId` |
+| `toolResult` | `{"type": "function_call_output", "call_id", "output"}`，`status` 是 `error` 時 `output` 前面加 `Error: `：這個項目沒有表示錯誤的欄位 |
+
+最後一則的文字放 `turn/start` 的 `input`，沒有文字時是空陣列。實測（0.170.0、0.178.0）空的 `input` 照樣開始這一輪，模型用重播的結果回答，沒有再呼叫工具。只有空白的文字不變成項目。
+
 ### 通知怎麼轉成事件
 
 | 通知 | 轉接器的動作 |
@@ -124,6 +148,24 @@ Codex 給模型哪些工具，除了旗標還看它的型號清單。**只用上
 | `turn/completed`，其他 status | `modelError`：`Codex CLI failed: it reported <status 的值>.`，結束 |
 | `error` 或 `turn/completed` 的 `params` 讀不懂 | `modelError`：`Codex CLI failed: it reported an error.`，結束。不結束的話要等到 Floci 逾時 |
 | 其他通知 | 不處理 |
+
+有呼叫端的工具時，另外處理這幾則：
+
+| 通知或請求 | 轉接器的動作 |
+|---|---|
+| `rawResponseItem/completed`，`params.item.type` 是 `function_call`，`call_id` 不是重播進去的 | 印一個工具區塊：`toolUseId` 是 `call_id`，參數是 `arguments`（一段字串）原樣的一段。`name` 不合（[`protocol.md`](./protocol.md)〈錯誤種類怎麼選〉），或 `arguments` 不是 JSON 物件（`Codex CLI failed: it called a tool with input that is not a JSON object.`）時回 `modelError`，結束 |
+| 印過工具區塊之後的 `rawResponse/completed` | 印 `messageStop`（`tool_use`），用 `params.usage` 的 `inputTokens` 與 `outputTokens` 印 `metadata`，馬上結束，不送 `turn/interrupt`。不等 `turn/completed`：Codex 在等工具的結果，不會送 |
+| app-server 送來的 `item/tool/call` 請求 | 不回應。同一個 `callId` 已經印過就不理會；沒印過代表這版 Codex 不送原始事件，用 `tool`、`arguments`（這裡是 JSON 值，不是字串）、`callId` 印這一個工具區塊與 `messageStop`，馬上結束，並記一筆 `codex_raw_events_missing`。名稱與參數的檢查同第一列 |
+| 離最後一個印出的工具區塊 10 秒，還沒有 `rawResponse/completed` | 印 `messageStop`（`tool_use`），不印 `metadata`，結束 |
+
+> **不能用 `item/tool/call` 判斷工具叫完了沒：它可能比 `rawResponse/completed` 還晚到，看到完成就結束會漏掉最後一個呼叫，而且沒有任何錯誤。** 真的後端 12 次裡有 2 次這樣（0.170.0，一次三個呼叫）。原始項目一定在 `rawResponse/completed` 之前到齊。
+
+> **重播進去的 `function_call` 也會變成 `rawResponseItem/completed`，要用 `call_id` 濾掉：不濾的話，上一輪的呼叫會被當成這一輪的，再回給呼叫端一次。**
+
+*  **10 秒的等待只在上游出錯時用到**：呼叫送出後上游斷線或回 `response.failed`，Codex 不送任何通知，一直等工具結果（三個版本用假上游實測）。正常時完成通知在最後一個呼叫之後 0.2 秒內就到。
+*  **工具名稱或參數不對時要在原始項目就停**：名稱不存在，或 `arguments` 不是合法的 JSON 時，Codex 不送 `item/tool/call`，會自己補一個錯誤結果、再問一次模型。是合法的 JSON 但不是物件時，它照常送。
+*  **一個回應可以有好幾個呼叫**，靠型號清單的 `use_responses_lite: false`。實測要比較三個城市時 10 次都一次回三個；兩個城市時 10 次裡 7 次一次回兩個，3 次模型自己分兩輪（0.170.0 與 0.178.0 合計）。
+*  **`experimentalRawEvents` 沒有公開**，不在 `codex app-server generate-json-schema` 的輸出裡，升版可能拿掉。拿掉時還能用，只是一個回應剩一個工具呼叫，`make acceptance` 的三個工具呼叫那一題會失敗。
 
 `turn/completed` 只有 `status` 與 `error`，沒有停止原因的欄位（codex-cli 0.174.0 用 `codex app-server generate-json-schema` 產出的 schema 靜態查核），所以正常結束的 turn 一律回報 `end_turn`（[`protocol.md`](./protocol.md)〈停止原因〉）。Codex 因為安全政策擋下的回答（錯誤資訊是 `cyberPolicy`、`bioPolicy` 這類名稱）是 `failed` 的 turn，照〈失敗怎麼分類〉印錯誤事件，不換成 `content_filtered`。
 
@@ -166,6 +208,31 @@ type rpcMessage struct {
 type agentMessageDelta struct {
 	ItemID string `json:"itemId"`
 	Delta  string `json:"delta"`
+}
+
+// rawResponseItem is in the params of rawResponseItem/completed.
+type rawResponseItem struct {
+	Item struct {
+		Type      string `json:"type"` // function_call, message, ...
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+		CallID    string `json:"call_id"`
+	} `json:"item"`
+}
+
+// rawResponse is the params of rawResponse/completed.
+type rawResponse struct {
+	Usage *struct {
+		InputTokens  int `json:"inputTokens"`
+		OutputTokens int `json:"outputTokens"`
+	} `json:"usage"`
+}
+
+// toolCall is the params of the item/tool/call request.
+type toolCall struct {
+	CallID    string          `json:"callId"`
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
 }
 
 type errorNotification struct {

@@ -75,13 +75,29 @@ func (a *Adapter) CLIModel(modelID string) (string, bool) {
 	return name, strings.HasPrefix(name, "claude-") && modelid.Valid(name)
 }
 
+// SupportsTools is true.
+func (a *Adapter) SupportsTools() bool { return true }
+
 // Run runs `claude -p` for one adapter call.
 func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Writer) error {
 	systemFile := filepath.Join(req.RunDir, systemPromptFile)
 	// Written even when empty: without --system-prompt-file, claude uses its
 	// own coding-agent system prompt.
-	if err := os.WriteFile(systemFile, []byte(req.Prompt.System), 0o600); err != nil {
+	if err := os.WriteFile(systemFile, []byte(adapter.SystemPrompt(req.Prompt, cliToolName)), 0o600); err != nil {
 		return out.Fail(adapter.Internal("write the system prompt file", err))
+	}
+	inv := invocation{model: req.CLIModel, systemFile: systemFile}
+	stdin := req.Prompt.Transcript
+	var err error
+	if len(req.Prompt.Tools) > 0 {
+		if inv.mcpConfig, err = writeToolFiles(req.RunDir, req.Prompt.Tools); err != nil {
+			return out.Fail(adapter.Internal("write the tool files for Claude Code", err))
+		}
+	}
+	if req.Prompt.HasToolHistory() {
+		if inv.history, stdin, err = writeHistory(req); err != nil {
+			return out.Fail(adapter.Internal("write the history file for Claude Code", err))
+		}
 	}
 	env := proc.FilterEnv(req.Environ)
 	if a.configDir != "" {
@@ -93,7 +109,7 @@ func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Wr
 	}
 	p, err := proc.Start(ctx, proc.Spec{
 		Path:       path,
-		Args:       arguments(req.CLIModel, systemFile),
+		Args:       inv.arguments(),
 		Dir:        req.RunDir,
 		Env:        env,
 		StderrCopy: req.CLIStderr,
@@ -108,34 +124,61 @@ func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Wr
 
 	go func() {
 		// If claude exits before reading all of stdin, its own output says why.
-		_, _ = io.WriteString(p.Stdin(), req.Prompt.Transcript)
+		_, _ = io.WriteString(p.Stdin(), stdin)
 		_ = p.Stdin().Close()
 	}()
 	r := &reader{adapter: a, req: req, out: out, started: time.Now()}
 	return r.read(ctx, p)
 }
 
-// arguments builds claude's argv. The transcript is never an argument: it goes
-// on stdin, because arguments are visible in ps, have a length limit, and text
-// starting with "-" would be read as a flag.
-func arguments(model, systemFile string) []string {
-	return []string{
+// invocation is what differs between one claude command line and another.
+type invocation struct {
+	model, systemFile string
+	// mcpConfig is the --mcp-config file; empty without the caller's tools.
+	mcpConfig string
+	// history is the --resume file; empty when the transcript is on stdin.
+	history string
+}
+
+// arguments builds claude's argv. The conversation is never an argument: it
+// goes on stdin or in a file, because arguments are visible in ps, have a
+// length limit, and text starting with "-" would be read as a flag.
+func (inv invocation) arguments() []string {
+	// --safe-mode also turns off the server in --mcp-config.
+	tools := []string{"--safe-mode"}
+	if inv.mcpConfig != "" {
+		tools = []string{"--mcp-config", inv.mcpConfig}
+	}
+	args := []string{
 		"-p",
-		"--model=" + model,
-		"--system-prompt-file", systemFile,
-		// With the user's own settings directory these three are what keep
-		// their MCP servers and plugins out of the request.
-		"--tools", "", "--setting-sources=", "--strict-mcp-config", "--safe-mode",
+		"--model=" + inv.model,
+		"--system-prompt-file", inv.systemFile,
+		// With the user's own settings directory these are what keep their MCP
+		// servers, plugins and CLAUDE.md out of the request.
+		"--tools", "", "--setting-sources=", "--strict-mcp-config",
+	}
+	args = append(args, tools...)
+	args = append(args,
 		"--disable-slash-commands", "--no-chrome", "--permission-mode", "dontAsk",
 		"--no-session-persistence",
 		"--output-format", "stream-json", "--verbose", "--include-partial-messages",
 		"--max-turns", "1",
+	)
+	if inv.history != "" {
+		args = append(args, "--input-format", "stream-json", "--resume", inv.history)
 	}
+	return args
 }
 
 // streamLine holds the fields of a stream-json line the adapter reads.
 type streamLine struct {
-	Type          string         `json:"type"`
+	Type    string `json:"type"`
+	Subtype string `json:"subtype"`
+	// MCPServers is set on the init line.
+	MCPServers []struct {
+		Name   string `json:"name"`
+		Status string `json:"status"`
+	} `json:"mcp_servers"`
 	Event         *streamEvent   `json:"event,omitempty"`
 	IsError       bool           `json:"is_error"`
 	Result        string         `json:"result"`
@@ -148,9 +191,17 @@ type streamEvent struct {
 	Delta struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
+		// PartialJSON is a piece of a tool call's input.
+		PartialJSON string `json:"partial_json"`
 		// StopReason is set on message_delta; null until the message ends.
 		StopReason string `json:"stop_reason"`
 	} `json:"delta"`
+	// ContentBlock is set on content_block_start.
+	ContentBlock struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"content_block"`
 }
 
 // stopReasons maps the Anthropic Messages stop_reason that Claude Code passes
@@ -189,6 +240,15 @@ type reader struct {
 	wroteText bool
 	// stopReason is the last non-null message_delta stop_reason, as Claude Code printed it.
 	stopReason string
+
+	// toolCalls counts the tool calls written.
+	toolCalls int
+	// toolOpen is true between the start and the stop of a tool call, and
+	// wroteInput once a piece of its input was written.
+	toolOpen, wroteInput bool
+	// toolTurnEnded is true once messageStop was written for tool_use. Only
+	// the usage in the result line is still wanted.
+	toolTurnEnded bool
 }
 
 func (r *reader) read(ctx context.Context, p *proc.Process) error {
@@ -207,6 +267,9 @@ func (r *reader) read(ctx context.Context, p *proc.Process) error {
 		if readErr != nil {
 			break
 		}
+	}
+	if r.toolTurnEnded {
+		return nil
 	}
 	// stdout closed without a result line.
 	select {
@@ -237,31 +300,33 @@ func (r *reader) handle(ctx context.Context, p *proc.Process, line []byte, lineN
 		return false, nil
 	}
 	switch l.Type {
+	case "system":
+		if l.Subtype == "init" && len(r.req.Prompt.Tools) > 0 && !toolServerConnected(l) {
+			return true, r.fail(ctx, p, serverNotConnected())
+		}
 	case "stream_event":
-		if l.Event == nil {
+		if l.Event == nil || r.toolTurnEnded {
 			return false, nil
 		}
-		if l.Event.Type == "message_delta" && l.Event.Delta.StopReason != "" {
-			r.stopReason = l.Event.Delta.StopReason
-		}
-		if l.Event.Type == "content_block_delta" &&
-			l.Event.Delta.Type == "text_delta" && l.Event.Delta.Text != "" {
-			r.wroteText = true
-			return false, r.out.TextDelta(l.Event.Delta.Text)
-		}
+		return r.handleEvent(ctx, p, *l.Event)
 	case "rate_limit_event":
 		if l.RateLimitInfo != nil {
 			r.rateLimit = *l.RateLimitInfo
 		}
 	case "result":
+		if r.toolTurnEnded {
+			// is_error is true here: --max-turns 1 ends the run after a tool call.
+			return true, r.metadata(ctx, l.Usage)
+		}
 		if l.IsError {
 			e := r.classify(l.Result)
 			if e == nil {
 				e = adapter.Reported(info, "")
 			}
-			exitCode, exited := exitCodeIfExited(p)
-			adapter.LogFailed(ctx, r.req.Logger, info, e, exitCode, exited)
-			return true, r.out.Fail(e)
+			return true, r.fail(ctx, p, e)
+		}
+		if r.req.Prompt.Choice.Required && r.toolCalls == 0 {
+			return true, r.fail(ctx, p, adapter.NoToolCall(info))
 		}
 		// If the partial messages stopped arriving in a later version, the
 		// answer would otherwise be silently empty.
@@ -275,10 +340,74 @@ func (r *reader) handle(ctx context.Context, p *proc.Process, line []byte, lineN
 	return false, nil
 }
 
+// handleEvent processes one Anthropic Messages stream event.
+func (r *reader) handleEvent(ctx context.Context, p *proc.Process, e streamEvent) (bool, error) {
+	switch {
+	case e.Type == "content_block_start" && e.ContentBlock.Type == "tool_use":
+		name, ok := strings.CutPrefix(e.ContentBlock.Name, toolPrefix)
+		if !ok {
+			return true, r.fail(ctx, p, adapter.UnknownTool(info))
+		}
+		if problem := adapter.CheckToolCall(info, r.req.Prompt, name); problem != nil {
+			return true, r.fail(ctx, p, problem)
+		}
+		r.toolCalls++
+		r.toolOpen, r.wroteInput = true, false
+		return false, r.out.ToolUseStart(e.ContentBlock.ID, name)
+	case e.Type == "content_block_delta" && e.Delta.Type == "input_json_delta" && r.toolOpen && e.Delta.PartialJSON != "":
+		r.wroteInput = true
+		return false, r.out.ToolUseInput(e.Delta.PartialJSON)
+	case e.Type == "content_block_stop" && r.toolOpen:
+		r.toolOpen = false
+		if !r.wroteInput {
+			// Claude Code prints no input for a call without arguments.
+			if err := r.out.ToolUseInput("{}"); err != nil {
+				return true, err
+			}
+		}
+		return false, r.out.ToolUseStop()
+	case e.Type == "content_block_delta" && e.Delta.Type == "text_delta" && e.Delta.Text != "":
+		if r.req.Prompt.Choice.Required {
+			// Bedrock returns only the tool call when one is required.
+			return false, nil
+		}
+		r.wroteText = true
+		return false, r.out.TextDelta(e.Delta.Text)
+	case e.Type == "message_delta" && e.Delta.StopReason != "":
+		r.stopReason = e.Delta.StopReason
+		if r.stopReason == "tool_use" && r.toolCalls > 0 {
+			r.toolTurnEnded = true
+			return false, r.out.MessageStop(protocol.StopToolUse)
+		}
+	}
+	return false, nil
+}
+
+func toolServerConnected(l streamLine) bool {
+	for _, s := range l.MCPServers {
+		if s.Name == mcpServer {
+			return s.Status == "connected"
+		}
+	}
+	return false
+}
+
+// fail logs e and writes it as the error event.
+func (r *reader) fail(ctx context.Context, p *proc.Process, e *protocol.Error) error {
+	exitCode, exited := exitCodeIfExited(p)
+	adapter.LogFailed(ctx, r.req.Logger, info, e, exitCode, exited)
+	return r.out.Fail(e)
+}
+
 func (r *reader) finish(ctx context.Context, usage *resultUsage) error {
 	if err := r.out.MessageStop(r.converseStopReason(ctx)); err != nil {
 		return err
 	}
+	return r.metadata(ctx, usage)
+}
+
+// metadata writes the usage of the result line, if it has one.
+func (r *reader) metadata(ctx context.Context, usage *resultUsage) error {
 	if usage == nil {
 		return nil
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/adapter/claude"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/adapter/codex"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/conversation"
+	"github.com/maxkuo-gc/agent-cli-adapters/internal/mcptools"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/modelid"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/modelmap"
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/protocol"
@@ -52,6 +53,9 @@ type Env struct {
 // Run runs the command with args (without the program name) and returns the
 // exit code. SIGTERM and SIGINT stop the CLI and end the run with 143 or 130.
 func Run(version string, args []string) int {
+	if len(args) > 0 && args[0] == mcptools.Subcommand {
+		return mcptools.Run(version, args[1:], os.Stdin, os.Stdout, os.Stderr)
+	}
 	// Without this, a write to stdout after Floci closed its end kills the
 	// process with SIGPIPE before it can stop the CLI's process group. Ignored,
 	// the write returns EPIPE and the run ends with exit code 1.
@@ -218,7 +222,7 @@ func run(ctx context.Context, env Env, inv invocation, out *protocol.Writer, log
 	if err != nil {
 		return fail(out, err)
 	}
-	prompt, err := conversation.Build(call.Request)
+	prompt, err := conversation.Build(call.Request, inv.adapter.SupportsTools())
 	if err != nil {
 		return fail(out, err)
 	}

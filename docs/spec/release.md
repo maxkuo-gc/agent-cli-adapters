@@ -55,7 +55,7 @@ macOS 用瀏覽器下載的檔案會被標上隔離屬性，第一次執行會�
 
 ### CLI 升版之後
 
-`claude` 或 `codex` 升版後，旗標、輸出格式與錯誤資訊都可能無聲地改變，`go test` 用的是假的 CLI，抓不到。升版後照驗收的 runbook 跑一遍（用真的 CLI，會用掉訂閱額度）：`make acceptance`、經過 Floci 用 boto3 呼叫，以及 [`codex.md`](./codex.md)〈關掉使用者的 MCP 伺服器〉的標記檔驗證。驗收過的 CLI 版本寫在兩份 README。
+`claude` 或 `codex` 升版後，旗標、輸出格式與錯誤資訊都可能無聲地改變，`go test` 用的是假的 CLI，抓不到。升版後照驗收的 runbook 跑一遍（用真的 CLI，會用掉訂閱額度）：`make acceptance`，以及經過 Floci 的兩支腳本。工具功能靠兩個 CLI 沒有公開的格式（[`claude.md`](./claude.md) 的歷史檔、[`codex.md`](./codex.md) 的原始事件），升版時最可能壞的是它們。驗收過的 CLI 版本寫在兩份 README。
 
 ## 3. 相依與資料合約
 
