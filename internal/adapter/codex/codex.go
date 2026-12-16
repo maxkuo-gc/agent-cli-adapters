@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -110,8 +111,8 @@ func (a *Adapter) CLIModel(modelID string) (string, bool) {
 // list, so the openai. convention is the whole built-in mapping.
 func (a *Adapter) RetiredModel(string) bool { return false }
 
-// SupportsTools is false: tool requests are rejected.
-func (a *Adapter) SupportsTools() bool { return false }
+// SupportsTools is true.
+func (a *Adapter) SupportsTools() bool { return true }
 
 // Run runs one thread and one turn on a fresh `codex app-server`.
 func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Writer) error {
@@ -167,7 +168,12 @@ func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Wr
 	req.Logger.LogAttrs(ctx, slog.LevelDebug, "cli_started",
 		slog.String("cli", info.Name), slog.String("cli_model", req.CLIModel),
 		slog.String("operation", req.Call.Operation), slog.String("request_id", req.Call.RequestID))
-	s := &session{adapter: a, req: req, out: out, p: p, started: time.Now(), pending: map[int64]string{}}
+	s := &session{adapter: a, req: req, out: out, p: p, started: time.Now(), pending: map[int64]string{}, tools: toolTurn{seen: map[string]bool{}}}
+	defer func() {
+		if s.tools.deadline != nil {
+			s.tools.deadline.Stop()
+		}
+	}()
 	return s.run(ctx)
 }
 
@@ -236,6 +242,11 @@ type threadStartParams struct {
 	Sandbox          string `json:"sandbox"`
 	ApprovalPolicy   string `json:"approvalPolicy"`
 	BaseInstructions string `json:"baseInstructions"`
+	// The two fields below are set only for a request with the caller's tools.
+	// ExperimentalRawEvents is for internal use, says Codex, and not in its
+	// JSON schema.
+	DynamicTools          []dynamicTool `json:"dynamicTools,omitempty"`
+	ExperimentalRawEvents bool          `json:"experimentalRawEvents,omitempty"`
 }
 
 type turnStartParams struct {
@@ -287,6 +298,9 @@ type session struct {
 	wroteText    bool
 	usage        *tokenUsage
 	rateLimitsAt int64
+
+	threadID string
+	tools    toolTurn
 }
 
 type rateLimitWindow struct {
@@ -330,6 +344,11 @@ func (s *session) run(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if s.tools.calls > 0 {
+		// The calls are complete; only the end of the response never came.
+		s.usage = nil
+		return s.end(ctx, protocol.StopToolUse)
+	}
 	return s.fail(ctx, adapter.NoResult(info, s.p.ExitCode()))
 }
 
@@ -369,6 +388,8 @@ func (s *session) handle(ctx context.Context, line []byte, lineNumber int) (bool
 	}
 	hasID := len(msg.ID) > 0 && string(msg.ID) != "null"
 	switch {
+	case hasID && msg.Method == "item/tool/call" && len(s.req.Prompt.Tools) > 0:
+		return s.toolCallRequest(ctx, msg.Params)
 	case hasID && msg.Method != "":
 		// A request from app-server, such as an approval. Nothing is ever approved.
 		s.write(outgoing{ID: msg.ID, Error: &rpcErrorOut{Code: -32601, Message: "not supported"}})
@@ -397,17 +418,19 @@ func (s *session) response(ctx context.Context, id int64, msg rpcMessage) (bool,
 	switch method {
 	case "initialize":
 		s.send("initialized", nil)
-		system := s.req.Prompt.System
-		if system == "" {
-			system = defaultInstructions
+		prompt := s.req.Prompt
+		if prompt.System == "" {
+			prompt.System = defaultInstructions
 		}
 		s.send("thread/start", threadStartParams{
-			Model:            s.req.CLIModel,
-			Cwd:              s.req.RunDir,
-			Ephemeral:        true,
-			Sandbox:          "read-only",
-			ApprovalPolicy:   "never",
-			BaseInstructions: system,
+			Model:                 s.req.CLIModel,
+			Cwd:                   s.req.RunDir,
+			Ephemeral:             true,
+			Sandbox:               "read-only",
+			ApprovalPolicy:        "never",
+			BaseInstructions:      adapter.SystemPrompt(prompt, func(name string) string { return name }),
+			DynamicTools:          dynamicTools(prompt.Tools),
+			ExperimentalRawEvents: len(prompt.Tools) > 0,
 		})
 	case "thread/start":
 		var result struct {
@@ -418,14 +441,42 @@ func (s *session) response(ctx context.Context, id int64, msg rpcMessage) (bool,
 		if json.Unmarshal(msg.Result, &result) != nil || result.Thread.ID == "" {
 			return true, s.fail(ctx, adapter.Rejected(info, method))
 		}
-		// The transcript goes in a JSON-RPC parameter, never in an argument.
-		s.send("turn/start", turnStartParams{
-			ThreadID: result.Thread.ID,
-			Summary:  "none",
-			Input:    []textInput{{Type: "text", Text: s.req.Prompt.Transcript, TextElements: []string{}}},
-		})
+		s.threadID = result.Thread.ID
+		if len(s.req.Prompt.Tools) == 0 {
+			s.startTurn(s.req.Prompt.Transcript)
+			break
+		}
+		items := replay(s.req.Prompt.Messages)
+		if len(items) == 0 {
+			s.startTurn(s.lastText())
+			break
+		}
+		for _, item := range items {
+			if item.Type == "function_call" {
+				s.tools.seen[item.CallID] = true
+			}
+		}
+		s.send("thread/inject_items", injectItemsParams{ThreadID: s.threadID, Items: items})
+	case "thread/inject_items":
+		s.startTurn(s.lastText())
 	}
 	return false, nil
+}
+
+// startTurn sends turn/start. The text goes in a JSON-RPC parameter, never in
+// an argument. Blank text starts the turn with no input: the model then answers
+// the replayed tool results.
+func (s *session) startTurn(text string) {
+	input := []textInput{}
+	if strings.TrimSpace(text) != "" {
+		input = append(input, textInput{Type: "text", Text: text, TextElements: []string{}})
+	}
+	s.send("turn/start", turnStartParams{ThreadID: s.threadID, Summary: "none", Input: input})
+}
+
+func (s *session) lastText() string {
+	messages := s.req.Prompt.Messages
+	return messages[len(messages)-1].Text()
 }
 
 func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error) {
@@ -438,6 +489,10 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 		if json.Unmarshal(msg.Params, &p) != nil || p.Delta == "" {
 			return false, nil
 		}
+		if s.req.Prompt.Choice.Required {
+			// Bedrock returns only the tool call when one is required.
+			return false, nil
+		}
 		// A second agent message in the same turn must not run into the first.
 		if p.ItemID != s.lastItem && s.wroteText {
 			if err := s.out.TextDelta("\n\n"); err != nil {
@@ -446,6 +501,10 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 		}
 		s.lastItem, s.wroteText = p.ItemID, true
 		return false, s.out.TextDelta(p.Delta)
+	case "rawResponseItem/completed":
+		return s.rawItem(ctx, msg.Params)
+	case "rawResponse/completed":
+		return s.rawResponseCompleted(ctx, msg.Params)
 	case "thread/tokenUsage/updated":
 		var p struct {
 			TokenUsage struct {
@@ -503,7 +562,12 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 		}
 		switch p.Turn.Status {
 		case "completed":
-			return true, s.finish(ctx)
+			if s.req.Prompt.Choice.Required {
+				return true, s.fail(ctx, adapter.NoToolCall(info))
+			}
+			// turn/completed carries a status but no stop reason (app-server
+			// schema of codex-cli 0.174.0), so it is always end_turn.
+			return true, s.end(ctx, protocol.StopEndTurn)
 		case "failed":
 			var raw json.RawMessage
 			if p.Turn.Error != nil {
@@ -521,10 +585,9 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 	return false, nil
 }
 
-func (s *session) finish(ctx context.Context) error {
-	// turn/completed carries a status but no stop reason (app-server schema of
-	// codex-cli 0.174.0), so a completed turn is always end_turn.
-	if err := s.out.MessageStop(protocol.StopEndTurn); err != nil {
+// end writes messageStop, and metadata when the usage is known.
+func (s *session) end(ctx context.Context, reason protocol.StopReason) error {
+	if err := s.out.MessageStop(reason); err != nil {
 		return err
 	}
 	if s.usage == nil {

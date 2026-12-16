@@ -99,7 +99,7 @@ func Build(body json.RawMessage, allowTools bool) (Prompt, error) {
 	if last.Role != "user" {
 		return Prompt{}, invalid("The last message must come from the user.")
 	}
-	if strings.TrimSpace(last.text()) == "" && len(last.toolResultIDs()) == 0 {
+	if strings.TrimSpace(last.Text()) == "" && len(last.toolResultIDs()) == 0 {
 		return Prompt{}, invalid("The last message has no text.")
 	}
 	if err := checkToolHistory(messages, len(tools) > 0); err != nil {
@@ -247,7 +247,8 @@ func parseBlock(raw json.RawMessage, path string, allowTools bool) (Block, bool,
 	return out, kinds == 1, nil
 }
 
-func (m Message) text() string {
+// Text returns the message's text blocks, joined with newlines.
+func (m Message) Text() string {
 	var texts []string
 	for _, b := range m.Blocks {
 		if b.ToolUse == nil && b.ToolResult == nil {
@@ -259,7 +260,7 @@ func (m Message) text() string {
 
 func transcript(messages []Message) string {
 	if len(messages) == 1 {
-		return messages[0].text()
+		return messages[0].Text()
 	}
 	var b strings.Builder
 	b.WriteString(transcriptPreamble)
@@ -270,7 +271,7 @@ func transcript(messages []Message) string {
 		} else {
 			b.WriteString("Assistant: ")
 		}
-		b.WriteString(m.text())
+		b.WriteString(m.Text())
 	}
 	return b.String()
 }
