@@ -27,6 +27,6 @@ ADR 記的是**當時為什麼這樣選**。系統現在怎麼運作寫在 [`../
 <!-- BEGIN_ADR_DASHBOARD -->
 | ADR | 標題 | 狀態 | 結論 | 影響與備註 |
 |---|---|---|---|---|
-| [0002](./0002-claude-code-tools-through-stub-mcp-server.md) | Claude Code 的呼叫端工具透過 stub MCP 伺服器宣告 | `proposed` | Claude Code 的呼叫端工具由轉接器自帶的 stub MCP 伺服器（同一支執行檔的隱藏子指令）宣告，工具從不執行，模型一要呼叫工具，這一輪就以 tool_use 結束 | 有工具的請求要拿掉 --safe-mode，改靠 --setting-sources=、--strict-mcp-config 與 --tools 空字串隔離使用者的設定（實測擋得住使用者的 CLAUDE.md）；工具名稱會多 mcp__t__ 前綴；binary 多一個不列在 --help 的子指令 |
+| [0002](./0002-claude-code-tools-through-stub-mcp-server.md) | Claude Code 的呼叫端工具透過 stub MCP 伺服器宣告 | `accepted` | Claude Code 的呼叫端工具由轉接器自帶的 stub MCP 伺服器（同一支執行檔的隱藏子指令）宣告，工具從不執行，模型一要呼叫工具，這一輪就以 tool_use 結束 | 有工具的請求要拿掉 --safe-mode，改靠 --setting-sources=、--strict-mcp-config 與 --tools 空字串隔離使用者的設定（實測擋得住使用者的 CLAUDE.md）；工具名稱會多 mcp__t__ 前綴；binary 多一個不列在 --help 的子指令 |
 | [0001](./0001-drive-codex-through-app-server.md) | Codex 轉接器用 app-server，不用 codex exec | `accepted` | Codex 轉接器用 codex app-server（JSON-RPC），每個轉接請求開一支，不用 codex exec | 程式量約是 exec 做法的兩倍；app-server 沒有 --ignore-user-config，要讀 config.toml 逐一關掉使用者的 MCP 伺服器 |
 <!-- END_ADR_DASHBOARD -->

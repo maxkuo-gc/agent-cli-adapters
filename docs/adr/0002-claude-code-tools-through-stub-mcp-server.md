@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-16
 outcome: "Claude Code 的呼叫端工具由轉接器自帶的 stub MCP 伺服器（同一支執行檔的隱藏子指令）宣告，工具從不執行，模型一要呼叫工具，這一輪就以 tool_use 結束"
 notes: "有工具的請求要拿掉 --safe-mode，改靠 --setting-sources=、--strict-mcp-config 與 --tools 空字串隔離使用者的設定（實測擋得住使用者的 CLAUDE.md）；工具名稱會多 mcp__t__ 前綴；binary 多一個不列在 --help 的子指令"

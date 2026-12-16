@@ -47,7 +47,7 @@ status 寫在 frontmatter，只有五種值：
 由 `scripts/docs-governance-prd.sh` 依每份 PRD 的 status 產生，不要手改。只掃根目錄。
 
 <!-- BEGIN_PRD_DASHBOARD -->
-### 草稿
+### 已確認
 | 日期 | 標題 | 檔案 |
 |---|---|---|
 | 2026-12-16 | 把 Converse 的 toolConfig 當成呼叫端工具 | [`2026-12-16-client-side-tools.md`](./2026-12-16-client-side-tools.md) |

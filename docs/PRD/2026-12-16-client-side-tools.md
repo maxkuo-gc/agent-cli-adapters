@@ -1,5 +1,5 @@
 ---
-status: "草稿"
+status: "已確認"
 ---
 
 # PRD: 把 Converse 的 toolConfig 當成呼叫端工具
@@ -109,6 +109,7 @@ status: "草稿"
 - 程式（Codex CLI）：`internal/adapter/codex/codex.go`
 - 測試：`internal/adapter/claude/testdata/fake-claude-tool-use.sh`、`internal/adapter/codex/testdata/fake-codex-dynamic-tool-call.sh`（新）、兩支轉接器的 `*_acceptance_test.go`、`scripts/acceptance/floci-converse.py`
 - 文件：`README.md`、`README.zh-TW.md`（支援範圍、跟 Bedrock 的差別、#37 怎麼避開）、`docs/runbook/runbook-acceptance.md`；發版後到 Floci 的 `docs/services/bedrock-runtime.md`〈Example: agent-cli-adapters〉補上支援工具
+- 相依：Claude Code 的歷史檔格式，與 Codex 的 `experimentalRawEvents` 通知，都是 CLI 內部沒有公開的東西，升版可能改掉。維護者接受這個風險，因為目前沒有公開的做法可以代替：spec 寫明驗過的 CLI 版本，升版照 release runbook 跑 `make acceptance`，壞掉時兩輪的工具迴圈會失敗。Codex 拿掉原始事件時還有退路：照樣能用，只是一個回應剩一個工具呼叫。
 - 實作順序：共用的基礎（A1）、Claude Code、Codex，各一支 PR。兩支轉接器都做完才發版。
 
 ## 5. 驗收條件
@@ -141,7 +142,4 @@ status: "草稿"
 - [ ] 用 LangChain 的 `ChatBedrockConverse.with_structured_output`（它送 `toolChoice.tool`），經過 Floci 對 `claude` 與 `codex` 各拿回一個符合 schema 的物件。
 
 ## 6. 開放問題
-請維護者確認：
-
-- **依賴兩個沒有公開的格式，接不接受。** Claude Code 的歷史檔格式，與 Codex 的 `experimentalRawEvents` 通知，都是 CLI 內部的東西，升版可能改掉。建議接受：目前沒有公開的做法可以代替，而且壞掉時 `make acceptance` 的兩輪工具迴圈一定會失敗。spec 寫明驗過的 CLI 版本，升版照 release runbook 跑驗收。Codex 拿掉原始事件時還有退路：照樣能用，只是一個回應剩一個工具呼叫。
-- **stub MCP 伺服器做成同一支執行檔的隱藏子指令，接不接受。** 理由與其他做法見 [ADR-0002](../adr/0002-claude-code-tools-through-stub-mcp-server.md)，建議接受。
+- 無
