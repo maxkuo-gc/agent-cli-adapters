@@ -38,6 +38,7 @@ make acceptance
 | `TestAcceptance*RemembersHistory` | 多輪的對話稿：第二輪答得出第一輪的數字 |
 | `TestAcceptanceClaudeUnknownModel` | 不存在的型號分類成 `validation` |
 | `TestAcceptance*SignedOut` | 空的設定資料夾分類成 `accessDenied`；Codex 在 5 秒內，沒有等完 401 的重試 |
+| `TestAcceptanceCodexOffersNoTools` | 真的 Codex 送給模型的請求裡沒有任何工具，系統提示只有一份（用本機的假上游，不用登入、不用額度）。對照組：直接跑 `codex exec` 時請求裡有工具 |
 | `TestAcceptanceCodexAnswersInsteadOfUsingTools` | 要它執行指令時照樣回文字，沒有卡住 |
 | `TestAcceptanceCodexTurnsOffMCPServers` | 對照組：直接開 app-server 時 `config.toml` 的標記檔 MCP 伺服器會啟動；經過轉接器則不會，`config.toml` 沒有被改 |
 
@@ -47,6 +48,8 @@ make acceptance
 |---|---|
 | 所有測試都是 `accessDenied` | CLI 沒登入，或 `AGENT_CLI_ADAPTERS_CODEX_HOME` 指錯資料夾 |
 | `exit code 1` 加上 `modelError` | 加 `-run <測試名> -v` 重跑，看 stderr；CLI 升版改了輸出格式時，對照 [`../spec/claude.md`](../spec/claude.md) 或 [`../spec/codex.md`](../spec/codex.md) 的〈輸出怎麼讀〉〈通知怎麼轉成事件〉 |
+| `OffersNoTools` 列出了工具 | Codex 升版多了工具或換了欄位：用 `codex debug models` 看型號清單，把管那個工具的欄位加進 `internal/adapter/codex/catalog.go` |
+| `OffersNoTools` 的對照組失敗 | Codex 換了請求的格式，這個測試已經驗不到東西，要改 `offeredTools` 怎麼讀 |
 | MCP 測試的對照組失敗 | Codex 不再在開 thread 時啟動 MCP 伺服器，這個測試已經驗不到東西，要換驗證方式 |
 | 不存在的型號變成 `modelError` | CLI 改了錯誤文字或代碼，照新的輸出改〈失敗怎麼分類〉與測試 |
 

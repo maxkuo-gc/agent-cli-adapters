@@ -14,6 +14,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -115,6 +118,113 @@ func TestAcceptanceCodexSignedOut(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Errorf("took %v; the 401 retry was waited out", elapsed)
 	}
+}
+
+// upstream stands in for the model API and keeps the first request it gets. It
+// answers with an error, so a run against it needs no sign-in and no quota.
+func upstream(t *testing.T) (codexHome string, request func() string) {
+	t.Helper()
+	bodies := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Errorf("read the request: %v", err)
+			}
+			select {
+			case bodies <- string(body):
+			default:
+			}
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(server.Close)
+	codexHome = t.TempDir()
+	config := fmt.Sprintf("model = %q\nmodel_provider = \"local\"\n[model_providers.local]\nname = \"local\"\nbase_url = %q\nwire_api = \"responses\"\nrequires_openai_auth = false\nrequest_max_retries = 0\nstream_max_retries = 0\n",
+		strings.TrimPrefix(acceptanceModelID(), "openai."), server.URL+"/v1")
+	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return codexHome, func() string {
+		t.Helper()
+		select {
+		case body := <-bodies:
+			return body
+		case <-time.After(30 * time.Second):
+			t.Fatal("Codex sent no request")
+			return ""
+		}
+	}
+}
+
+// offeredTools lists the tools in a Responses API request: at the top level, or
+// in the additional_tools input item newer models use.
+func offeredTools(t *testing.T, body string) []string {
+	t.Helper()
+	type tool struct {
+		Name, Type string
+		Tools      []struct{ Name string }
+	}
+	var request struct {
+		Tools []tool
+		Input []struct {
+			Type  string
+			Tools []tool
+		}
+	}
+	if err := json.Unmarshal([]byte(body), &request); err != nil {
+		t.Fatalf("the request is not JSON: %v", err)
+	}
+	tools := request.Tools
+	for _, item := range request.Input {
+		tools = append(tools, item.Tools...)
+	}
+	var names []string
+	for _, tool := range tools {
+		if len(tool.Tools) == 0 {
+			names = append(names, tool.Name+tool.Type)
+		}
+		for _, nested := range tool.Tools {
+			names = append(names, tool.Name+"."+nested.Name)
+		}
+	}
+	return names
+}
+
+// The model must not be offered a tool the caller did not give it. Reading the
+// request is the only proof: a model that has a tool and does not call it
+// looks the same from the outside.
+func TestAcceptanceCodexOffersNoTools(t *testing.T) {
+	const system, prompt = "SYSTEM-7316: be brief.", "PROMPT-9204: say hi."
+
+	t.Run("control: Codex alone offers tools", func(t *testing.T) {
+		codexHome, request := upstream(t)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", prompt)
+		cmd.Dir = t.TempDir()
+		cmd.Env = append(os.Environ(), "CODEX_HOME="+codexHome)
+		// It fails because the upstream answers with an error; only the request matters.
+		_ = cmd.Run()
+		if tools := offeredTools(t, request()); len(tools) == 0 {
+			t.Fatal("no tools found in a request that has them: the real check proves nothing")
+		}
+	})
+
+	t.Run("through the adapter it offers none", func(t *testing.T) {
+		codexHome, request := upstream(t)
+		runRealCodex(t, codexHome, conformance.UserText(system, prompt))
+		body := request()
+		if tools := offeredTools(t, body); len(tools) != 0 {
+			t.Errorf("the model was offered %v", tools)
+		}
+		if n := strings.Count(body, prompt); n != 1 {
+			t.Errorf("the prompt is in the request %d times, want 1", n)
+		}
+		if n := strings.Count(body, system); n != 1 {
+			t.Errorf("the system prompt is in the request %d times, want 1", n)
+		}
+	})
 }
 
 // markerConfig is a config.toml whose MCP server writes marker when Codex

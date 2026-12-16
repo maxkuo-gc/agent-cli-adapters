@@ -30,7 +30,8 @@ CODEX_HOME=<Codex 資料夾> <codex 的路徑> app-server \
   --disable plugins --disable apps --disable image_generation --disable goals \
   --disable hooks --disable shell_tool --disable view_image \
   --disable multi_agent --disable skill_search --disable unified_exec \
-  -c mcp_servers.<name>.enabled=false   # config.toml 裡的每一個 MCP 伺服器各一組
+  -c mcp_servers.<name>.enabled=false \  # config.toml 裡的每一個 MCP 伺服器各一組
+  -c 'model_catalog_json="<執行資料夾>/models.json"'   # 見〈關掉 Codex 自己的工具〉
 ```
 
 app-server 在執行資料夾啟動。這組旗標的作用分四類：
@@ -39,7 +40,7 @@ app-server 在執行資料夾啟動。這組旗標的作用分四類：
 |---|---|
 | 不讀執行資料夾的 `AGENTS.md` | `project_doc_max_bytes=0` |
 | 不在請求裡加 skill、環境、權限、apps、協作模式的說明 | `skills.include_instructions=false` 與四個 `include_*_instructions=false` |
-| 關掉工具與會卡住的功能 | `web_search="disabled"`、`--disable` 的十個功能、`tools.experimental_request_user_input.enabled=false` |
+| 關掉工具與會卡住的功能 | `web_search="disabled"`、`--disable` 的十個功能、`tools.experimental_request_user_input.enabled=false`。光靠這些關不乾淨，見〈關掉 Codex 自己的工具〉 |
 | 不留紀錄、不送統計、不回思考摘要、回答長度跟 API 一樣 | `history.persistence="none"`、`analytics.enabled=false`、`model_reasoning_summary="none"`、`model_verbosity="medium"`（型號預設是 `low`，回答比 API 短） |
 
 codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disable skill_search`、`web_search="disabled"` 是 2026-12-09 加的，只確認過 app-server 能正常開 thread；`--disable unified_exec` 是 2026-12-10 加的）。
@@ -48,7 +49,28 @@ codex-cli 0.170.0 實測接受這組旗標（`--disable multi_agent`、`--disabl
 
 > **`--disable goals` 與 `tools.experimental_request_user_input.enabled=false` 少了任何一個，模型就可能呼叫沒有人會回答的工具，回答卡住直到 Floci 逾時，而且不會有錯誤訊息。**
 
-型號本身附帶的工具（例如改檔案用的 `apply_patch`）這組旗標拿不掉，送給模型的請求裡可能還有（未驗證，沒有抓過登入後送出的請求）。sandbox 是唯讀的，模型就算呼叫也寫不了檔；驗收時用「請它列出檔案、執行指令」的提示確認回答只有文字。
+### 關掉 Codex 自己的工具
+
+Codex 給模型哪些工具，除了旗標還看它的型號清單。**只用上面的旗標時，模型仍然拿得到 `exec`（code mode，執行 JavaScript）、`wait`、`sleep`、`spawn_agent` 等工具**（codex-cli 0.170.0、0.174.0、0.178.0，用本機的假上游看請求）。所以轉接器每次啟動 app-server 之前：
+
+1. 用同一個 Codex 資料夾、在執行資料夾執行 `codex debug models`，讀它印出的型號清單。
+2. 把每一個型號的下列欄位改掉，其他欄位（包括不認得的）照原樣保留，寫成執行資料夾的 `models.json`。
+3. 用 `-c model_catalog_json=` 交給 app-server。
+
+| 欄位 | 改成 | 關掉什麼 |
+|---|---|---|
+| `tool_mode` | `null` | code mode 的 `exec`、`wait` |
+| `multi_agent_version` | `"disabled"` | `spawn_agent`、`send_message` 等協作工具，與請求裡約 2,600 個字元的協作說明 |
+| `experimental_supported_tools` | `[]` | `sleep` 這類實驗性的工具 |
+| `shell_type`、`apply_patch_tool_type`、`supports_search_tool` | `"disabled"`、`null`、`false` | 執行指令、改檔案、搜尋工具 |
+| `use_responses_lite` | `false` | 不是工具。是 `true` 而且沒有工具可以列時，Codex 會把系統提示送兩次 |
+
+改完之後，三個版本送給模型的請求都沒有任何工具，系統提示與對話稿各只有一份。真的後端接受這份清單（0.170.0、0.178.0，`gpt-6-sol` 與 `gpt-5.6-luna`），同一個請求的輸入 token 從 5,332 降到 1,533（0.170.0，各一次）。
+
+*  **每個請求都重做**：Codex 升版後清單的欄位與型號會變，重做才不會用到舊的。清單用 Codex 自己的快取時約 20 毫秒；快取過期時 Codex 會先上網更新，約 0.7 秒。
+*  **拿不到清單就不能啟動**：`codex debug models` 結束碼不是 0、印的不是預期的 JSON，或一個型號都沒有時，印 `modelError`：`Codex CLI failed: agent-cli-adapters could not read its model list, which it needs to turn off Codex's own tools.`，不啟動 app-server。照常啟動的話，模型就拿得到呼叫端沒給的工具，而且回答看不出來。`codex` 找不到或不能執行時，訊息同 app-server（[`protocol.md`](./protocol.md)〈錯誤種類怎麼選〉）。
+*  **清單裡沒有的型號**：Codex 用它自己的預設值，請求裡也沒有工具（0.170.0、0.178.0，假上游）。
+*  **驗證方式**：`TestAcceptanceCodexOffersNoTools` 讓真的 Codex 把請求送到本機的假上游，檢查請求裡沒有工具。**不能用「請模型執行指令，看它有沒有做」來驗**：模型有工具卻沒用，回答看起來跟沒有工具一樣。
 
 ### 關掉使用者的 MCP 伺服器
 
