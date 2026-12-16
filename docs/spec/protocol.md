@@ -185,13 +185,13 @@ User: <最後一則的文字>
 
 | 系列 | 名稱 |
 |---|---|
-| Sonnet | `claude-sonnet-4-5-20250929`、`claude-sonnet-4-5`、`claude-sonnet-4-20250514`、`claude-3-7-sonnet-20250219`、`claude-3-5-sonnet-20241022`、`claude-3-5-sonnet-20240620`、`claude-3-sonnet-20240229` |
-| Opus | `claude-opus-4-1-20250805`、`claude-opus-4-20250514`、`claude-3-opus-20240229` |
+| Sonnet | `claude-sonnet-4-5-20250929`、`claude-sonnet-4-5`、`claude-sonnet-4-20250514`、`claude-sonnet-4-0`、`claude-3-7-sonnet-20250219`、`claude-3-5-sonnet-20241022`、`claude-3-5-sonnet-20240620`、`claude-3-sonnet-20240229` |
+| Opus | `claude-opus-4-1-20250805`、`claude-opus-4-1`、`claude-opus-4-20250514`、`claude-opus-4-0`、`claude-3-opus-20240229` |
 | Haiku | `claude-3-5-haiku-20241022`、`claude-3-haiku-20240307` |
-| Claude 2 與更早 | `claude-2.1`、`claude-2.0`、`claude-1.3`、`claude-1.2`、`claude-1.1`、`claude-1.0`、`claude-instant-1.2`、`claude-instant-1.1`、`claude-instant-1.0` |
+| Claude 2 與更早 | `claude-2.1`、`claude-2.0`、`claude-1.3`、`claude-1.2`、`claude-1.1`、`claude-1.0`、`claude-instant-1.2`、`claude-instant-1.1`、`claude-instant-1.0`、`claude-instant`（`anthropic.claude-instant-v1` 換算出的名稱） |
 
 *  **新型號不用等轉接器發版**：Anthropic 大約每個月發布新型號，清單只列退役的，所以新型號的 ID 直接交給 Claude Code。
-*  **型號退役之後才加進清單**：只是公告要退役、還在服務的型號（例如 2027-01-22 退役的 Opus 4.5）不加。退役時改 `internal/adapter/claude/models.go`。漏加的退役型號會交給 Claude Code，由 Claude Code 回報型號不能用。
+*  **型號退役之後才加進清單**：只是公告要退役、還在服務的型號（例如 2027-01-22 退役的 Opus 4.5）不加。退役時改 `internal/adapter/claude/models.go`。不帶日期的名稱也要加。漏加的退役型號會交給 Claude Code，多半回報型號不能用，但不一定：Claude Code 2.1.337 實測，`claude-opus-4-1` 與 `claude-opus-4-0` 由 `claude-opus-5-5` 回答，而且不報錯，呼叫端不會知道換了型號。
 *  **Claude Code 回報型號不能用時**：例如不認得的名稱，或只開放給驗證過的組織的 Mythos，照〈錯誤種類怎麼選〉回 `validation`。
 *  **Codex 的型號沒有清單**：Bedrock 上沒有 Codex 型號的 ID，`openai.` 是這個 repo 的約定，Codex 型號的名稱空間跟 Bedrock 的 Claude 型號 ID 分開。呼叫端送 Claude 的型號 ID 給 `codex` 時，要用 `--model-map` 或 `--default-model` 對到一個 Codex 型號。
 *  **字元限制不能放寬**：CLI 型號會成為 CLI 的參數或 JSON-RPC 的參數，允許空白或換行的話，一個轉接請求就能改變 CLI 的參數。

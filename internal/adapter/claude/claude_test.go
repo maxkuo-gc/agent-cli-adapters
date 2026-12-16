@@ -96,6 +96,7 @@ func TestRetiredModel(t *testing.T) {
 	for name, want := range map[string]bool{
 		"claude-sonnet-4-5-20250929": true, "claude-sonnet-4-5": true, "claude-3-5-haiku-20241022": true,
 		"claude-opus-4-1-20250805": true, "claude-3-haiku-20240307": true,
+		"claude-opus-4-1": true, "claude-opus-4-0": true, "claude-sonnet-4-0": true, "claude-instant": true,
 		"claude-opus-5-5": false, "claude-sonnet-5-5": false, "claude-haiku-4-5-20251001": false,
 		"claude-opus-4-5-20251101": false, "claude-opus-9-9": false, "": false,
 	} {
