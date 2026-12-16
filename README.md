@@ -45,19 +45,40 @@ export FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS=claude        # or: codex
 
 Floci splits `CLI_ARGS` on commas, for example `codex,--codex-home,/path/to/codex-home`. Raise your SDK's read timeout above Floci's request timeout (300 seconds by default); boto3 gives up after 60 seconds and retries.
 
-Model IDs are mapped to the CLI's model names:
+Each request's model ID is mapped to a CLI model. The adapter tries these in order and uses the first that matches:
 
-| Subcommand | Model ID | CLI model |
-|---|---|---|
-| `claude` | `us.anthropic.claude-sonnet-5-5-v1:0` (Bedrock form, any cross-region prefix or ARN) | `claude-sonnet-5-5` |
-| `claude` | `claude-opus-5-5` | `claude-opus-5-5` |
-| `codex` | `openai.gpt-6-sol` (this project's convention; Bedrock has no Codex model IDs) | `gpt-6-sol` |
+1. `--model <name>`: one CLI model for every request, whatever the ID. It also accepts aliases such as `sonnet`.
+2. A rule in the `--model-map <file>` file.
+3. The built-in mapping:
 
-Any other model ID is rejected, and so is a model the CLI no longer serves. To answer every request with one model whatever the ID, add `--model <name>`, which also accepts aliases such as `sonnet`. Use it when an application keeps sending an ID it pinned to a retired model, or an application inference profile ARN, which has no model name in it.
+   | Subcommand | Model ID | CLI model |
+   |---|---|---|
+   | `claude` | `us.anthropic.claude-sonnet-5-5-v1:0` (Bedrock form, any cross-region prefix or ARN) | `claude-sonnet-5-5` |
+   | `claude` | `claude-opus-5-5` | `claude-opus-5-5` |
+   | `codex` | `openai.gpt-6-sol` (this project's convention; Bedrock has no Codex model IDs) | `gpt-6-sol` |
+
+   For `claude` this covers every Claude model ID except retired models, such as Sonnet 4.5, Opus 4.1 and the Claude 3 family. A model newer than the adapter goes to Claude Code as it is. The retired list is in [`docs/spec/protocol.md`](./docs/spec/protocol.md).
+4. `--default-model <name>`.
+
+A model ID none of these maps is rejected with `ValidationException`, before the CLI starts. That includes the ID of a retired Claude model, such as `us.anthropic.claude-sonnet-4-5-20250929-v1:0`: the adapter never answers it with another model on its own. To have it answered anyway, map it in `--model-map` or set `--default-model`. When a map rule or `--default-model` picks a CLI model other than the one the ID names, the adapter logs a `model_substituted` warning with `model_id` and `cli_model` on stderr. `--model` is an explicit choice for every request and is not logged.
+
+The `--model-map` file is a JSON object from a model ID to a CLI model. A key ending in `*` is a prefix. Keys are compared with the model ID as received, with its ARN prefix removed, and with its ARN prefix and cross-region prefix (`us.`, `us-gov.`, `eu.`, `apac.`, `jp.`, `au.`, `ca.`, `global.`) removed. An exact key beats any prefix, and the longest prefix wins; between two prefixes of the same length, the one that sorts first alphabetically wins:
+
+```json
+{
+  "anthropic.claude-sonnet-4-5-20250929-v1:0": "claude-sonnet-5-5",
+  "anthropic.claude-3*": "haiku",
+  "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/EXAMPLE": "opus"
+}
+```
+
+Note: before this mapping, the `claude` subcommand passed any `anthropic.claude-*` ID through to Claude Code. A retired model's ID now fails until you add a rule or `--default-model`; other IDs and `--model` work as before.
 
 | Flag | Subcommand | Meaning |
 |---|---|---|
 | `--model` | both | CLI model for every request |
+| `--model-map` | both | JSON file of model ID rules; they win over the built-in mapping |
+| `--default-model` | both | CLI model for a model ID that nothing else maps; default: reject the request |
 | `--claude-path`, `--codex-path` | one each | the CLI's executable; default: found on `PATH` |
 | `--claude-config-dir` | `claude` | absolute path, set as `CLAUDE_CONFIG_DIR` |
 | `--codex-home` | `codex` | absolute path, set as `CODEX_HOME`; default `$HOME/.codex` |

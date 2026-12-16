@@ -101,6 +101,7 @@ make acceptance
 | `ServiceUnavailableException`，訊息提到 `was not found on PATH` | Floci 的 `PATH` 找不到 CLI；在轉接器的參數加 `--claude-path` 或 `--codex-path` |
 | `AccessDeniedException` | Floci 執行時的 `HOME` 跟你登入 CLI 時不同，或指錯 `--codex-home` |
 | `ValidationException`，訊息是 `cannot use model` | 你的訂閱用不了這個型號（例如較舊的型號），換一個型號 ID |
+| `ValidationException`，訊息是 `does not name a current Claude model` | 型號 ID 在轉接器的退役清單裡，換一個目前的型號 ID |
 | `ModelErrorException`，`stderr` 欄位有內容 | 轉接器沒有印錯誤事件就失敗了；讀 `stderr` 欄位，再用 `--debug` 重跑 |
 | boto3 `ReadTimeoutError` | boto3 的讀取逾時比 Floci 的請求逾時短；腳本已經設成 330 秒，自己的程式也要調 |
 

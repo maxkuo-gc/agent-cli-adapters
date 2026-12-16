@@ -28,8 +28,8 @@
 ### 指令與參數
 
 ```text
-agent-cli-adapters claude [--model <CLI 型號>] [--claude-path <路徑>] [--claude-config-dir <資料夾>] [--debug]
-agent-cli-adapters codex  [--model <CLI 型號>] [--codex-path <路徑>] [--codex-home <資料夾>] [--debug]
+agent-cli-adapters claude [--model <CLI 型號>] [--model-map <檔案>] [--default-model <CLI 型號>] [--claude-path <路徑>] [--claude-config-dir <資料夾>] [--debug]
+agent-cli-adapters codex  [--model <CLI 型號>] [--model-map <檔案>] [--default-model <CLI 型號>] [--codex-path <路徑>] [--codex-home <資料夾>] [--debug]
 agent-cli-adapters --version
 agent-cli-adapters --help
 ```
@@ -37,6 +37,8 @@ agent-cli-adapters --help
 | 參數 | 子指令 | 預設 | 作用 |
 |---|---|---|---|
 | `--model` | 兩個 | 沒有，從型號 ID 換算 | 不管型號 ID 是什麼，一律用這個 CLI 型號 |
+| `--model-map` | 兩個 | 沒有 | 型號 ID 對照規則的 JSON 檔，優先於內建的換算，見〈型號 ID 怎麼換算〉 |
+| `--default-model` | 兩個 | 沒有，拒絕請求 | 其他規則都對不上時用的 CLI 型號 |
 | `--claude-path` | `claude` | 在 `PATH` 找 `claude` | `claude` 執行檔的路徑 |
 | `--claude-config-dir` | `claude` | 不設，用 Claude Code 自己的預設 | 設成子程序的 `CLAUDE_CONFIG_DIR` |
 | `--codex-path` | `codex` | 在 `PATH` 找 `codex` | `codex` 執行檔的路徑 |
@@ -45,7 +47,8 @@ agent-cli-adapters --help
 
 Floci 不轉傳額外的環境變數，所以轉接器的設定一律從參數來，寫在 Floci 的 `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS`。Floci 直接執行指令、不經過 shell，所以參數裡的 `~` 不會被展開。
 
-*  **`--model` 由執行轉接器的人決定，不套用型號 ID 的換算規則**：可以是 `sonnet` 這類 CLI 自己的別名。值不能是空字串、不能有空白或控制字元、不能以 `-` 開頭，不符合就是參數錯誤。
+*  **`--model` 由執行轉接器的人決定，不套用型號 ID 的換算規則**：可以是 `sonnet` 這類 CLI 自己的別名。值不能是空字串、不能有空白或控制字元、不能以 `-` 開頭，不符合就是參數錯誤。`--default-model` 與 `--model-map` 檔案裡的每個值套用同一條檢查。
+*  **`--model-map` 在啟動時讀**：檔案讀不到、不是字串對字串的 JSON 物件、key 是空字串或只有 `*`、`*` 不在 key 的最後、值不合上一條，都是參數錯誤，訊息是 `--model-map <檔案>: <哪裡不對>`。Floci 每個請求執行一次轉接器，所以改了檔案從下一個請求開始生效。
 *  **執行檔路徑可以是相對路徑**：`--claude-path`、`--codex-path` 的相對路徑以轉接器的工作目錄為準，在切到執行資料夾之前換成絕對路徑。
 *  **兩個資料夾參數要是絕對路徑**：`--claude-config-dir`、`--codex-home` 給相對路徑或以 `~` 開頭時是參數錯誤。轉接器在執行資料夾啟動 CLI，相對路徑會指到錯的地方。
 *  **參數錯誤**：沒有子指令、子指令不認得、參數不認得、缺值或值不合上面的規則時，stdout 印一個 `internal` 錯誤事件，訊息是 `Invalid arguments: <哪裡不對>. Run agent-cli-adapters --help for usage.`；stderr 印用法；結束碼 2。不讀 stdin、不啟動 CLI。
@@ -91,7 +94,7 @@ sequenceDiagram
 | 7 | 每則訊息是物件、`content` 是陣列，`role` 是 `user` 或 `assistant`，從第一則開始檢查 | `messages[<i>] is not a valid message.`；`messages[<i>].role must be user or assistant.` |
 | 8 | 最後一則的 `role` 是 `user` | `The last message must come from the user.` |
 | 9 | 最後一則的文字不是空的，也不是只有空白 | `The last message has no text.` |
-| 10 | 型號 ID 換算得出 CLI 型號（〈型號 ID 怎麼換算〉） | 見那一節 |
+| 10 | 型號 ID 換得到 CLI 型號（〈型號 ID 怎麼換算〉） | 見那一節 |
 
 欄位路徑用 Converse body 裡的 JSON 路徑，陣列索引從 0 開始，例如 `toolConfig`、`messages[1].content[0].image`、`system[0].guardContent`。`<i>` 也從 0 開始。
 
@@ -128,23 +131,72 @@ User: <最後一則的文字>
 
 ### 型號 ID 怎麼換算
 
-有 `--model` 時直接用它，不看型號 ID。沒有的話依序：
+照下面的順序找，用第一個對上的：
 
-1. 型號 ID 是 ARN（以 `arn:` 開頭）時，只取最後一個 `/` 之後的部分。例如 `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0` 取成 `us.anthropic.claude-sonnet-4-5-20250929-v1:0`。
+| 順序 | 來源 | 對上的條件 |
+|---|---|---|
+| 1 | `--model` | 有給就用，不看型號 ID |
+| 2 | `--model-map` 的規則 | 見〈對照規則怎麼比對〉 |
+| 3 | 內建的換算 | 型號 ID 換算得出這個轉接器家族的名稱，而且這個名稱不在退役清單裡，見〈內建的換算〉 |
+| 4 | `--default-model` | 有給就用 |
+
+四個都對不上時印 `validation` 錯誤，**不得（MUST NOT）** 啟動 CLI，也**不得（MUST NOT）** 自己挑一個相近的型號回答：呼叫端指定了型號，換成另一個型號回答而不說，呼叫端無從得知答案出自哪個型號。要換的人自己加 `--model-map` 規則或 `--default-model`。錯誤訊息：
+
+| 情況 | 訊息 |
+|---|---|
+| 型號 ID 換算得出 Claude 的名稱，但在退役清單裡（只有 `claude`） | `Model ID <型號 ID> does not name a current Claude model. Map it with --model-map, or start the adapter with --default-model or --model.` |
+| 型號 ID 不是這個家族的寫法 | `Model ID <型號 ID> is not a <Claude\|Codex> model. Use a <Claude\|Codex> model ID, map it with --model-map, or start the adapter with --default-model or --model.` |
+
+*  **換成別的型號都記 log**：用的 CLI 型號跟型號 ID 換算出來的名稱不同時（第 2、4 步，或型號 ID 根本換算不出名稱），記一筆 warn 的 `model_substituted`（〈log 寫什麼〉）。內建換算出來的名稱就是型號 ID 指的型號，不記。`--model`（第 1 步）是操作者明確指定每個請求都用的型號，也不記：每個請求記一筆只是雜訊，而 Floci 只保留 stderr 最後 8 KiB。
+
+#### 對照規則怎麼比對
+
+`--model-map` 的檔案是一個 JSON 物件，key 是型號 ID，值是 CLI 型號：
+
+```json
+{
+  "anthropic.claude-sonnet-4-5-20250929-v1:0": "claude-sonnet-5-5",
+  "anthropic.claude-3*": "haiku",
+  "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/EXAMPLE": "opus"
+}
+```
+
+*  key 以 `*` 結尾時是前綴規則，其他是完全相同才算的規則。`*` 只能出現在最後；只有 `*` 的 key 等於對所有型號 ID 生效，用 `--default-model` 或 `--model`，不收。
+*  每條 key 跟三種寫法的型號 ID 比：收到的原文、只去掉 ARN 前綴（只取最後一個 `/` 之後）的寫法，以及再去掉跨區前綴之後的寫法。跨區前綴只認 Bedrock 跨區推論設定檔用的 `us.`、`us-gov.`、`eu.`、`apac.`、`jp.`、`au.`、`ca.`、`global.`：清單是封閉的，不然 `openai.` 這類廠商前綴會被當成跨區前綴去掉。所以 `anthropic.claude-sonnet-4-5-20250929-v1:0` 這條規則也對得上 `us.anthropic.claude-sonnet-4-5-20250929-v1:0` 與它的推論設定檔 ARN，`us.anthropic.claude-*` 這條規則也對得上 `us.` 推論設定檔的 ARN。
+*  **完全相同的規則優先於任何前綴規則；前綴規則之間取最長的，一樣長時取字母順序在前的**。所以一條寬的前綴規則可以兜底，個別的型號 ID 再用完全相同的規則改寫。JSON 物件的 key 沒有順序，一樣長的兩條前綴都對得上時（例如 `us.anthropic.claude-*` 對上跨區寫法、`anthropic.claude-3-h*` 對上去掉跨區前綴的寫法），用字母順序決定，同一個型號 ID 每次都對到同一條。
+*  比對分大小寫。
+*  應用程式推論設定檔的 ARN（`application-inference-profile/<亂數 ID>`）裡沒有型號名稱，內建的換算換不出來，可以用整個 ARN 或 `<亂數 ID>` 寫一條規則。
+
+#### 內建的換算
+
+1. 型號 ID 是 ARN（以 `arn:` 開頭）時，只取最後一個 `/` 之後的部分。例如 `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-5-5` 取成 `us.anthropic.claude-sonnet-5-5`。
 2. 去掉接在廠商前綴前面的跨區前綴：一段小寫英數字與 `-`，以 `.` 結尾，而且後面緊接著廠商前綴，例如 `us.`、`eu.`、`apac.`、`global.`。
-3. 照下表換算。
+3. 照下表換算出名稱。
+4. `claude` 子指令再查退役清單，名稱在清單裡就算沒對上。`codex` 沒有清單，換算得出名稱就算對上。
 
-| 子指令 | 型號 ID 的寫法 | CLI 型號 | 例子 |
+| 子指令 | 型號 ID 的寫法 | 名稱 | 例子 |
 |---|---|---|---|
-| `claude` | `anthropic.claude-` 開頭，可帶結尾的版本後綴 | 去掉 `anthropic.` 與符合 `-v\d+(:\d+)*$` 的後綴 | `us.anthropic.claude-sonnet-4-5-20250929-v1:0` → `claude-sonnet-4-5-20250929` |
-| `claude` | `claude-` 開頭 | 原樣 | `claude-sonnet-5-5` → `claude-sonnet-5-5` |
+| `claude` | `anthropic.claude-` 開頭，可帶結尾的版本後綴 | 去掉 `anthropic.` 與符合 `-v\d+(:\d+)*$` 的後綴 | `us.anthropic.claude-sonnet-5-5-v1:0` → `claude-sonnet-5-5` |
+| `claude` | `claude-` 開頭 | 原樣 | `claude-opus-5-5` → `claude-opus-5-5` |
 | `codex` | `openai.` 開頭 | 去掉 `openai.` | `openai.gpt-6-sol` → `gpt-6-sol` |
 
-換算後的 CLI 型號要符合 `^[a-z0-9][a-z0-9.-]*$`，而且對 `claude` 子指令要以 `claude-` 開頭。對不上，或型號 ID 不是表裡的寫法時，印 `validation` 錯誤：`Model ID <型號 ID> is not a <Claude|Codex> model. Use a <Claude|Codex> model ID, or start the adapter with --model.`
+換算出的名稱要符合 `^[a-z0-9][a-z0-9.-]*$`，而且對 `claude` 子指令要以 `claude-` 開頭，不然就是「不是這個家族的寫法」。
 
+`claude` 的退役清單是 Anthropic 已退役的型號（[Model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations)），其他名稱照原樣交給 Claude Code：
+
+| 系列 | 名稱 |
+|---|---|
+| Sonnet | `claude-sonnet-4-5-20250929`、`claude-sonnet-4-5`、`claude-sonnet-4-20250514`、`claude-sonnet-4-0`、`claude-3-7-sonnet-20250219`、`claude-3-5-sonnet-20241022`、`claude-3-5-sonnet-20240620`、`claude-3-sonnet-20240229` |
+| Opus | `claude-opus-4-1-20250805`、`claude-opus-4-1`、`claude-opus-4-20250514`、`claude-opus-4-0`、`claude-3-opus-20240229` |
+| Haiku | `claude-3-5-haiku-20241022`、`claude-3-haiku-20240307` |
+| Claude 2 與更早 | `claude-2.1`、`claude-2.0`、`claude-1.3`、`claude-1.2`、`claude-1.1`、`claude-1.0`、`claude-instant-1.2`、`claude-instant-1.1`、`claude-instant-1.0`、`claude-instant`（`anthropic.claude-instant-v1` 換算出的名稱） |
+
+*  **新型號不用等轉接器發版**：Anthropic 大約每個月發布新型號，清單只列退役的，所以新型號的 ID 直接交給 Claude Code。
+*  **型號退役之後才加進清單**：只是公告要退役、還在服務的型號（例如 2027-01-22 退役的 Opus 4.5）不加。退役時改 `internal/adapter/claude/models.go`。不帶日期的名稱也要加。漏加的退役型號會交給 Claude Code，多半回報型號不能用，但不一定：Claude Code 2.1.337 實測，`claude-opus-4-1` 與 `claude-opus-4-0` 由 `claude-opus-5-5` 回答，而且不報錯，呼叫端不會知道換了型號。
+*  **Claude Code 回報型號不能用時**：例如不認得的名稱，或只開放給驗證過的組織的 Mythos，照〈錯誤種類怎麼選〉回 `validation`。
+*  **Codex 的型號沒有清單**：Bedrock 上沒有 Codex 型號的 ID，`openai.` 是這個 repo 的約定，Codex 型號的名稱空間跟 Bedrock 的 Claude 型號 ID 分開。呼叫端送 Claude 的型號 ID 給 `codex` 時，要用 `--model-map` 或 `--default-model` 對到一個 Codex 型號。
 *  **字元限制不能放寬**：CLI 型號會成為 CLI 的參數或 JSON-RPC 的參數，允許空白或換行的話，一個轉接請求就能改變 CLI 的參數。
-*  **`openai.` 是這個 repo 的約定**：Bedrock 上沒有對應 Codex 型號的官方 ID。Bedrock 上真的有的 `openai.gpt-oss-120b-1:0` 這類 ID 因為含 `:`，換算後不符合字元限制，回 `validation`。
-*  **應用程式推論設定檔的 ARN**（`application-inference-profile/<亂數 ID>`）取出來的部分不是型號名稱，回 `validation`。
+*  **`openai.` 是這個 repo 的約定**：Bedrock 上真的有的 `openai.gpt-oss-120b-1:0` 這類 ID 因為含 `:`，換算後不符合字元限制，不算 Codex 的寫法。
 
 ### 事件怎麼印
 
@@ -189,7 +241,7 @@ stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log �
 
 | 情況 | 錯誤種類 | 訊息 |
 |---|---|---|
-| 轉接請求檢查不過、型號 ID 換算不出來 | `validation` | 見〈轉接請求怎麼讀、怎麼檢查〉〈型號 ID 怎麼換算〉 |
+| 轉接請求檢查不過、型號 ID 換不到 CLI 型號 | `validation` | 見〈轉接請求怎麼讀、怎麼檢查〉〈型號 ID 怎麼換算〉 |
 | CLI 回報型號不存在或沒有權限用 | `validation` | `<CLI 名稱> cannot use model <CLI 型號> (from model ID <型號 ID>).`；用 `--model` 時括號裡寫 `(set with --model)` |
 | CLI 回報輸入太長 | `validation` | `Input is too long for requested model.`（Strands 這類 SDK 靠這句判斷要不要縮短歷史） |
 | CLI 沒有登入或登入失效 | `accessDenied` | `<CLI 名稱> is not signed in on this machine. Run "<登入指令>" and try again.` |
@@ -261,6 +313,7 @@ Floci 在轉接器沒有印錯誤事件就失敗時（非 0 結束、輸出不�
 | event | level | 欄位 |
 |---|---|---|
 | `cli_failed` | warn | `cli`、`error_kind`、`exit_code`（CLI 已經結束時才有） |
+| `model_substituted` | warn | `cli`、`model_id`、`cli_model`，見〈型號 ID 怎麼換算〉 |
 | `cli_output_unparsable` | warn | `cli`、`line_number` |
 | `cli_stop_reason_unmapped` | warn | `cli`、`stop_reason`（CLI 回報的原始值） |
 | `cli_started` | debug | `cli`、`cli_model`、`operation`、`request_id` |
