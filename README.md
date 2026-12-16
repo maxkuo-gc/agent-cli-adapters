@@ -57,12 +57,12 @@ Each request's model ID is mapped to a CLI model. The adapter tries these in ord
    | `claude` | `claude-opus-5-5` | `claude-opus-5-5` |
    | `codex` | `openai.gpt-6-sol` (this project's convention; Bedrock has no Codex model IDs) | `gpt-6-sol` |
 
-   For `claude` this only covers the models Claude Code currently serves: Fable 5 to 5.2, Mythos 5 to 5.2, Opus 4.5 to 5.5, Sonnet 4.6 to 5.5, and Haiku 4.5 and 5.5. The full list is in [`docs/spec/protocol.md`](./docs/spec/protocol.md).
+   For `claude` this leaves out the models Anthropic has retired: Sonnet 4.5, Opus 4.1 and everything older. The full list is in [`docs/spec/protocol.md`](./docs/spec/protocol.md).
 4. `--default-model <name>`.
 
-A model ID none of these maps is rejected with `ValidationException`, before the CLI starts. That includes a Claude model ID that Claude Code no longer serves, such as `us.anthropic.claude-sonnet-4-5-20250929-v1:0`: the adapter never answers it with another model on its own. To have it answered anyway, map it in `--model-map` or set `--default-model`. When a map rule or `--default-model` picks a CLI model other than the one the ID names, the adapter logs a `model_substituted` warning with `model_id` and `cli_model` on stderr. `--model` is an explicit choice for every request and is not logged.
+A model ID none of these maps is rejected with `ValidationException`, before the CLI starts. That includes the ID of a retired Claude model, such as `us.anthropic.claude-sonnet-4-5-20250929-v1:0`: the adapter never answers it with another model on its own. To have it answered anyway, map it in `--model-map` or set `--default-model`. When a map rule or `--default-model` picks a CLI model other than the one the ID names, the adapter logs a `model_substituted` warning with `model_id` and `cli_model` on stderr. `--model` is an explicit choice for every request and is not logged.
 
-The `--model-map` file is a JSON object from a model ID to a CLI model. A key ending in `*` is a prefix. Keys are compared with the model ID as received and with its ARN prefix and cross-region prefix (`us.`, `us-gov.`, `eu.`, `apac.`, `jp.`, `au.`, `ca.`, `global.`) removed. An exact key beats any prefix, and the longest prefix wins:
+The `--model-map` file is a JSON object from a model ID to a CLI model. A key ending in `*` is a prefix. Keys are compared with the model ID as received, with its ARN prefix removed, and with its cross-region prefix (`us.`, `us-gov.`, `eu.`, `apac.`, `jp.`, `au.`, `ca.`, `global.`) removed as well. An exact key beats any prefix, and the longest prefix wins:
 
 ```json
 {
@@ -73,8 +73,6 @@ The `--model-map` file is a JSON object from a model ID to a CLI model. A key en
 ```
 
 An application inference profile ARN names no model, so Floci also sends `profileModelIds`, the model ID of each model the profile stores, in order. The adapter then maps the first of them, after one extra step: a rule whose key matches the profile ARN (the whole ARN, the ID after its last `/`, or a prefix of either) comes right after `--model` and wins over everything else. Without such a rule, the first model ID goes through the map rules, the built-in mapping and `--default-model` as above. `model_substituted` then also carries `profile_model_id`, and `model_id` stays the profile ARN. A first model ID none of these maps is rejected with a message naming that ID and the profile. A call without `profileModelIds` is mapped from its model ID as before.
-
-Note: before this mapping, the `claude` subcommand passed any `anthropic.claude-*` ID through to Claude Code. A model ID outside the built-in list now fails until you add a rule or `--default-model`; `--model` works as before.
 
 | Flag | Subcommand | Meaning |
 |---|---|---|

@@ -1,7 +1,7 @@
 // Tests for the Claude Code adapter. The conformance suite covers the
 // protocol through fake claude scripts in testdata; the tests here cover what
-// is specific to Claude Code: model ID mapping and the built-in model table, flags, the failure text it
-// matches, and how its stream-json lines are read. The fakes' output is
+// is specific to Claude Code: model ID mapping and retired models, flags, the
+// failure text it matches, and how its stream-json lines are read. The fakes' output is
 // written by hand in the shape Claude Code 2.1.x prints, not recorded.
 package claude_test
 
@@ -92,15 +92,18 @@ func TestCLIModel(t *testing.T) {
 	}
 }
 
-func TestKnownModel(t *testing.T) {
+func TestRetiredModel(t *testing.T) {
 	for name, want := range map[string]bool{
-		"claude-opus-5-5": true, "claude-sonnet-5-5": true, "claude-haiku-5-5": true,
-		"claude-fable-5-2": true, "claude-opus-4-6": true, "claude-haiku-4-5-20251001": true,
-		"claude-sonnet-4-5-20250929": false, "claude-3-5-haiku-20241022": false,
-		"claude-opus-4-1-20250805": false, "claude-opus-9-9": false, "": false,
+		"claude-sonnet-4-5-20250929": true, "claude-sonnet-4-5": true, "claude-sonnet-4-20250514": true,
+		"claude-opus-4-1-20250805": true, "claude-opus-4-20250514": true, "claude-opus-4-0": true,
+		"claude-3-7-sonnet-20250219": true, "claude-3-haiku-20240307": true, "claude-instant": true,
+		"claude-opus-5-5": false, "claude-sonnet-4-6": false, "claude-opus-4-5-20251101": false,
+		"claude-haiku-4-5-20251001": false, "claude-fable-5-2": false,
+		// A model released after this version is not retired.
+		"claude-opus-9-9": false, "claude-30": false,
 	} {
-		if got := claude.New().KnownModel(name); got != want {
-			t.Errorf("KnownModel(%q) = %v, want %v", name, got, want)
+		if got := claude.New().RetiredModel(name); got != want {
+			t.Errorf("RetiredModel(%q) = %v, want %v", name, got, want)
 		}
 	}
 }
@@ -151,6 +154,8 @@ func TestModelChoice(t *testing.T) {
 		{"map prefix rule", "anthropic.claude-3-5-haiku-20241022-v1:0", []string{"--model-map", mapFile}, "haiku", true},
 		{"default model", retired, []string{"--default-model", "sonnet"}, "sonnet", true},
 		{"default model not used for a built-in ID", "us.anthropic.claude-opus-5-5", []string{"--default-model", "sonnet"}, "claude-opus-5-5", false},
+		{"a name this version does not know", "us.anthropic.claude-opus-9-9-v1:0", nil, "claude-opus-9-9", false},
+		{"default model not used for an unknown name", "us.anthropic.claude-opus-9-9-v1:0", []string{"--default-model", "sonnet"}, "claude-opus-9-9", false},
 		{"--model over the map, not logged", retired, []string{"--model-map", mapFile, "--model", "opus"}, "opus", false},
 	}
 	for _, tt := range tests {
@@ -173,7 +178,7 @@ func TestModelChoice(t *testing.T) {
 func TestRetiredModelIDFails(t *testing.T) {
 	modelID := "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 	got, r := modelRun(t, modelID)
-	want := `{"error":{"kind":"validation","message":"Model ID ` + modelID + ` does not name a current Claude model. Map it with --model-map, or start the adapter with --default-model or --model."}}`
+	want := `{"error":{"kind":"validation","message":"Model ID ` + modelID + ` names a retired Claude model. Map it with --model-map, or start the adapter with --default-model or --model."}}`
 	if r.Code != 1 || strings.TrimSpace(r.Stdout) != want {
 		t.Errorf("exit code %d, stdout %s; want 1, %s", r.Code, r.Stdout, want)
 	}
@@ -247,7 +252,7 @@ func TestRetiredFirstProfileModelFails(t *testing.T) {
 	retired := "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 	got, r := modelRunStdin(t, conformance.ProfileCall(profileARN, []string{retired, "anthropic.claude-opus-5-5"}, conformance.UserText("", "Hi.")))
 	want := `{"error":{"kind":"validation","message":"Model ID ` + retired + `, the first model of application inference profile ` + profileARN +
-		`, does not name a current Claude model. Map it with --model-map, or start the adapter with --default-model or --model."}}`
+		`, names a retired Claude model. Map it with --model-map, or start the adapter with --default-model or --model."}}`
 	if r.Code != 1 || strings.TrimSpace(r.Stdout) != want {
 		t.Errorf("exit code %d, stdout %s; want 1, %s", r.Code, r.Stdout, want)
 	}

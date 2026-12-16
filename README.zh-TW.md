@@ -57,12 +57,12 @@ Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-hom
    | `claude` | `claude-opus-5-5` | `claude-opus-5-5` |
    | `codex` | `openai.gpt-6-sol`（這個專案的約定，Bedrock 上沒有 Codex 的型號 ID） | `gpt-6-sol` |
 
-   `claude` 只收 Claude Code 目前提供的型號：Fable 5 到 5.2、Mythos 5 到 5.2、Opus 4.5 到 5.5、Sonnet 4.6 到 5.5、Haiku 4.5 與 5.5。完整清單在 [`docs/spec/protocol.md`](./docs/spec/protocol.md)。
+   `claude` 不收 Anthropic 已經退役的型號：Sonnet 4.5、Opus 4.1 與更早的全部。完整清單在 [`docs/spec/protocol.md`](./docs/spec/protocol.md)。
 4. `--default-model <名稱>`。
 
-都對不上的型號 ID 回 `ValidationException`，不啟動 CLI。Claude Code 已經不提供的型號 ID 也一樣，例如 `us.anthropic.claude-sonnet-4-5-20250929-v1:0`：轉接器不會自己找另一個型號來回答。真的要回答，就在 `--model-map` 加規則，或設 `--default-model`。對照規則或 `--default-model` 選了不是型號 ID 指的那個 CLI 型號時，轉接器在 stderr 記一筆 warn 的 `model_substituted`，帶 `model_id` 與 `cli_model`。`--model` 是明確指定每個請求都用的型號，不記。
+都對不上的型號 ID 回 `ValidationException`，不啟動 CLI。已經退役的 Claude 型號 ID 也一樣，例如 `us.anthropic.claude-sonnet-4-5-20250929-v1:0`：轉接器不會自己找另一個型號來回答。真的要回答，就在 `--model-map` 加規則，或設 `--default-model`。對照規則或 `--default-model` 選了不是型號 ID 指的那個 CLI 型號時，轉接器在 stderr 記一筆 warn 的 `model_substituted`，帶 `model_id` 與 `cli_model`。`--model` 是明確指定每個請求都用的型號，不記。
 
-`--model-map` 的檔案是一個 JSON 物件，從型號 ID 對到 CLI 型號。key 以 `*` 結尾時是前綴。key 會跟收到的型號 ID 原文比，也跟去掉 ARN 前綴與跨區前綴（`us.`、`us-gov.`、`eu.`、`apac.`、`jp.`、`au.`、`ca.`、`global.`）之後的型號 ID 比。完全相同的 key 優先於任何前綴，前綴之間取最長的：
+`--model-map` 的檔案是一個 JSON 物件，從型號 ID 對到 CLI 型號。key 以 `*` 結尾時是前綴。key 會跟收到的型號 ID 原文比，也跟去掉 ARN 前綴、以及再去掉跨區前綴（`us.`、`us-gov.`、`eu.`、`apac.`、`jp.`、`au.`、`ca.`、`global.`）之後的型號 ID 比。完全相同的 key 優先於任何前綴，前綴之間取最長的：
 
 ```json
 {
@@ -73,8 +73,6 @@ Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-hom
 ```
 
 應用程式推論設定檔的 ARN 裡沒有型號名稱，所以 Floci 另外送 `profileModelIds`：設定檔裡每個型號的型號 ID，照設定檔的順序。這時轉接器換算第一個，但先多一步：key 對得上設定檔 ARN 的規則（整個 ARN、最後一個 `/` 之後的 ID，或兩者的前綴）排在 `--model` 之後，優先於其他所有規則。沒有這種規則時，第一個型號 ID 照上面的順序走對照規則、內建的換算、`--default-model`。這時 `model_substituted` 多帶 `profile_model_id`，`model_id` 仍是設定檔 ARN。第一個型號 ID 都對不上時回錯誤，訊息寫出那個型號 ID 與設定檔。沒有 `profileModelIds` 的請求照舊用型號 ID 換算。
-
-注意：在這之前，`claude` 子指令會把任何 `anthropic.claude-*` 的型號 ID 直接交給 Claude Code。現在內建清單以外的型號 ID 會失敗，要加規則或 `--default-model` 才會回答；`--model` 照舊。
 
 | 參數 | 子指令 | 意思 |
 |---|---|---|

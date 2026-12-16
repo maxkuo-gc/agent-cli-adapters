@@ -279,7 +279,7 @@ func chooseModel(ctx context.Context, inv invocation, call protocol.Call, logger
 		Force: inv.model,
 		Rules: inv.rules,
 		Builtin: func(string) (string, bool) {
-			return named, isFamily && a.KnownModel(named)
+			return named, isFamily && !a.RetiredModel(named)
 		},
 		Default: inv.defaultModel,
 		Profile: profile,
@@ -289,7 +289,7 @@ func chooseModel(ctx context.Context, inv invocation, call protocol.Call, logger
 		family := a.Info().Family
 		if isFamily {
 			return "", false, protocol.Errorf(protocol.KindValidation,
-				"Model ID %s does not name a current %s model. Map it with --model-map, or start the adapter with --default-model or --model.",
+				"Model ID %s names a retired %s model. Map it with --model-map, or start the adapter with --default-model or --model.",
 				subject, family)
 		}
 		return "", false, protocol.Errorf(protocol.KindValidation,
