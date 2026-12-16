@@ -72,6 +72,8 @@ Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-hom
 }
 ```
 
+應用程式推論設定檔的 ARN 裡沒有型號名稱，所以 Floci 另外送 `profileModelIds`：設定檔裡每個型號的型號 ID，照設定檔的順序。這時轉接器換算第一個，但先多一步：key 對得上設定檔 ARN 的規則（整個 ARN、最後一個 `/` 之後的 ID，或兩者的前綴）排在 `--model` 之後，優先於其他所有規則。沒有這種規則時，第一個型號 ID 照上面的順序走對照規則、內建的換算、`--default-model`。這時 `model_substituted` 多帶 `profile_model_id`，`model_id` 仍是設定檔 ARN。第一個型號 ID 都對不上時回錯誤，訊息寫出那個型號 ID 與設定檔。沒有 `profileModelIds` 的請求照舊用型號 ID 換算。
+
 注意：在這之前，`claude` 子指令會把任何 `anthropic.claude-*` 的型號 ID 直接交給 Claude Code。現在已退役型號的 ID 會失敗，要加規則或 `--default-model` 才會回答；其他型號 ID 與 `--model` 照舊。
 
 | 參數 | 子指令 | 意思 |
