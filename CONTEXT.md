@@ -36,6 +36,9 @@ _Avoid_：「chunk」「訊息」（訊息是對話裡的一則 message）
 **呼叫端的工具**：Converse body 的 `toolConfig` 定義的工具，由呼叫端執行；轉接器只回報模型要呼叫哪一個。跟 CLI 自己的工具（讀寫檔、執行指令，轉接器一律關掉）是兩回事。
 _Avoid_：單講「工具」而分不出是哪一種；「function」（只有 Codex 的通知這樣叫）
 
+**工具區塊**：一個工具呼叫印出的那組事件：`contentBlockStart`、一段以上的參數、`contentBlockStop`。
+_Avoid_：「工具事件」（分不清是整組還是其中一行）
+
 **工具歷史**：`messages` 裡的 `toolUse` 與 `toolResult` 區塊，也就是前幾輪的工具呼叫與結果。用各 CLI 的原生格式重播，不寫進對話稿。
 _Avoid_：「工具紀錄」（容易跟 log 混在一起）
 
