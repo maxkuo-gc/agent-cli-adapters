@@ -83,3 +83,46 @@ func TestWriterMessageStopReason(t *testing.T) {
 		})
 	}
 }
+
+func TestWriterToolUse(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter(&buf)
+	for _, err := range []error{
+		w.TextDelta("Let me "), w.TextDelta("check."),
+		w.ToolUseStart("a1", "get_weather"), w.ToolUseInput(`{"city":`), w.ToolUseInput(`"Taipei"}`), w.ToolUseStop(),
+		w.ToolUseStart("a2", "get_time"), w.ToolUseInput("{}"), w.ToolUseStop(),
+		w.TextDelta("after"), w.MessageStop(StopToolUse),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := `{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"Let me "}}}
+{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"check."}}}
+{"contentBlockStop":{"contentBlockIndex":0}}
+{"contentBlockStart":{"contentBlockIndex":1,"start":{"toolUse":{"toolUseId":"a1","name":"get_weather"}}}}
+{"contentBlockDelta":{"contentBlockIndex":1,"delta":{"toolUse":{"input":"{\"city\":"}}}}
+{"contentBlockDelta":{"contentBlockIndex":1,"delta":{"toolUse":{"input":"\"Taipei\"}"}}}}
+{"contentBlockStop":{"contentBlockIndex":1}}
+{"contentBlockStart":{"contentBlockIndex":2,"start":{"toolUse":{"toolUseId":"a2","name":"get_time"}}}}
+{"contentBlockDelta":{"contentBlockIndex":2,"delta":{"toolUse":{"input":"{}"}}}}
+{"contentBlockStop":{"contentBlockIndex":2}}
+{"contentBlockDelta":{"contentBlockIndex":3,"delta":{"text":"after"}}}
+{"messageStop":{"stopReason":"tool_use"}}
+`
+	if buf.String() != want {
+		t.Errorf("output =\n%s\nwant\n%s", buf.String(), want)
+	}
+}
+
+// A tool call that comes first takes index 0 and closes nothing before it.
+func TestWriterToolUseFirst(t *testing.T) {
+	var buf bytes.Buffer
+	if err := NewWriter(&buf).ToolUseStart("a1", "x"); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"contentBlockStart":{"contentBlockIndex":0,"start":{"toolUse":{"toolUseId":"a1","name":"x"}}}}` + "\n"
+	if buf.String() != want {
+		t.Errorf("output = %s, want %s", buf.String(), want)
+	}
+}

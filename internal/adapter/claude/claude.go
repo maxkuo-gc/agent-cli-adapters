@@ -75,6 +75,9 @@ func (a *Adapter) CLIModel(modelID string) (string, bool) {
 	return name, strings.HasPrefix(name, "claude-") && modelid.Valid(name)
 }
 
+// SupportsTools is false: tool requests are rejected.
+func (a *Adapter) SupportsTools() bool { return false }
+
 // Run runs `claude -p` for one adapter call.
 func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Writer) error {
 	systemFile := filepath.Join(req.RunDir, systemPromptFile)

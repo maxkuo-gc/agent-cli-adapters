@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/conversation"
@@ -41,6 +42,9 @@ type Adapter interface {
 	// vendor has retired. A model ID that names one needs a --model-map rule,
 	// --default-model or --model.
 	RetiredModel(name string) bool
+	// SupportsTools reports whether Run handles the caller's tools. Requests
+	// with tools are rejected before Run otherwise.
+	SupportsTools() bool
 	// Run runs the CLI and writes the answer to out. A failure the CLI
 	// reports is written with out.Fail and returned. When ctx is canceled,
 	// Run stops the CLI and returns without writing anything more.
@@ -133,6 +137,55 @@ func Reported(info Info, code string) *protocol.Error {
 func NoResult(info Info, exitCode int) *protocol.Error {
 	return protocol.Errorf(protocol.KindModelError,
 		"%s failed: it ended without a final result (exit code %d).", info.DisplayName, exitCode)
+}
+
+// NoToolCall describes a model that called no tool although the caller's
+// toolChoice requires one.
+func NoToolCall(info Info) *protocol.Error {
+	return protocol.Errorf(protocol.KindModelError,
+		"%s failed: it did not call a tool, although toolChoice requires one.", info.DisplayName)
+}
+
+// OtherTool describes a model that called a tool other than the one the
+// caller's toolChoice names.
+func OtherTool(info Info) *protocol.Error {
+	return protocol.Errorf(protocol.KindModelError,
+		"%s failed: it called a tool other than the one toolChoice requires.", info.DisplayName)
+}
+
+// UnknownTool describes a model that called a tool the caller did not define.
+func UnknownTool(info Info) *protocol.Error {
+	return protocol.Errorf(protocol.KindModelError, "%s failed: it called a tool it was not given.", info.DisplayName)
+}
+
+// CheckToolCall returns the failure for a call to name, or nil when the caller
+// defined that tool and toolChoice allows it.
+func CheckToolCall(info Info, prompt conversation.Prompt, name string) *protocol.Error {
+	if !slices.ContainsFunc(prompt.Tools, func(t conversation.Tool) bool { return t.Name == name }) {
+		return UnknownTool(info)
+	}
+	if prompt.Choice.Name != "" && prompt.Choice.Name != name {
+		return OtherTool(info)
+	}
+	return nil
+}
+
+// SystemPrompt returns the system prompt, with a request to call a tool when
+// toolChoice requires one: neither CLI has a parameter for that. cliName is
+// what the CLI calls one of the caller's tools.
+func SystemPrompt(prompt conversation.Prompt, cliName func(string) string) string {
+	if !prompt.Choice.Required {
+		return prompt.System
+	}
+	which := "one of the provided tools"
+	if prompt.Choice.Name != "" {
+		which = "the tool `" + cliName(prompt.Choice.Name) + "`"
+	}
+	ask := "You must respond with a call to " + which + " in this turn, and with nothing else."
+	if prompt.System == "" {
+		return ask
+	}
+	return prompt.System + "\n\n" + ask
 }
 
 // Rejected describes a JSON-RPC request the CLI answered with an error.

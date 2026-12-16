@@ -218,7 +218,7 @@ func run(ctx context.Context, env Env, inv invocation, out *protocol.Writer, log
 	if err != nil {
 		return fail(out, err)
 	}
-	prompt, err := conversation.Build(call.Request)
+	prompt, err := conversation.Build(call.Request, inv.adapter.SupportsTools())
 	if err != nil {
 		return fail(out, err)
 	}

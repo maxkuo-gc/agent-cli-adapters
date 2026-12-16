@@ -37,7 +37,7 @@ func TestBuildRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Build([]byte(tt.body))
+			_, err := Build([]byte(tt.body), false)
 			var e *protocol.Error
 			if !errors.As(err, &e) || e.Kind != protocol.KindValidation || e.Message != tt.message {
 				t.Errorf("Build() error = %v, want validation: %s", err, tt.message)
@@ -68,7 +68,7 @@ func TestBuild(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Build([]byte(tt.body))
+			got, err := Build([]byte(tt.body), false)
 			if err != nil {
 				t.Fatal(err)
 			}

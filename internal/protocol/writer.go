@@ -27,6 +27,29 @@ type textDelta struct {
 	} `json:"delta"`
 }
 
+type toolUseStart struct {
+	ContentBlockIndex int `json:"contentBlockIndex"`
+	Start             struct {
+		ToolUse struct {
+			ToolUseID string `json:"toolUseId"`
+			Name      string `json:"name"`
+		} `json:"toolUse"`
+	} `json:"start"`
+}
+
+type toolUseDelta struct {
+	ContentBlockIndex int `json:"contentBlockIndex"`
+	Delta             struct {
+		ToolUse struct {
+			Input string `json:"input"`
+		} `json:"toolUse"`
+	} `json:"delta"`
+}
+
+type blockStop struct {
+	ContentBlockIndex int `json:"contentBlockIndex"`
+}
+
 // StopReason is the stopReason of a messageStop event: why the model stopped.
 // The values are Bedrock's Converse stop reasons
 // (https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ConverseOutput.html);
@@ -70,6 +93,12 @@ type Writer struct {
 	err     error
 	failed  bool
 	stopped bool
+
+	// block is the index of the open content block, or of the next one.
+	block int
+	// textOpen is true after a text delta: Floci closes a text block by itself
+	// at the end, but not before another block.
+	textOpen bool
 }
 
 // NewWriter returns a Writer that writes events to w.
@@ -79,9 +108,52 @@ func NewWriter(w io.Writer) *Writer {
 
 // TextDelta writes a contentBlockDelta event with one piece of answer text.
 func (w *Writer) TextDelta(text string) error {
-	var body textDelta
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	body := textDelta{ContentBlockIndex: w.block}
 	body.Delta.Text = text
-	return w.write("contentBlockDelta", body)
+	w.textOpen = true
+	return w.writeLocked("contentBlockDelta", body)
+}
+
+// ToolUseStart opens a content block for a call to one of the caller's tools,
+// after closing an open text block. Write its input with ToolUseInput and end
+// it with ToolUseStop.
+func (w *Writer) ToolUseStart(id, name string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.textOpen {
+		if err := w.closeBlockLocked(); err != nil {
+			return err
+		}
+	}
+	body := toolUseStart{ContentBlockIndex: w.block}
+	body.Start.ToolUse.ToolUseID, body.Start.ToolUse.Name = id, name
+	return w.writeLocked("contentBlockStart", body)
+}
+
+// ToolUseInput writes one piece of the open tool call's input. The pieces
+// together are the text of a JSON object.
+func (w *Writer) ToolUseInput(fragment string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	body := toolUseDelta{ContentBlockIndex: w.block}
+	body.Delta.ToolUse.Input = fragment
+	return w.writeLocked("contentBlockDelta", body)
+}
+
+// ToolUseStop ends the open tool call.
+func (w *Writer) ToolUseStop() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.closeBlockLocked()
+}
+
+func (w *Writer) closeBlockLocked() error {
+	err := w.writeLocked("contentBlockStop", blockStop{ContentBlockIndex: w.block})
+	w.block++
+	w.textOpen = false
+	return err
 }
 
 // MessageStop writes the messageStop event that ends a successful answer. An
