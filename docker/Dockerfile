@@ -1,7 +1,7 @@
 # Floci plus agent-cli-adapters, Claude Code and the Codex CLI in one image.
 # Build it from the repository root:
 #
-#   docker build -f docker/Dockerfile --build-arg FLOCI_IMAGE=<a Floci JVM image with the cli backend> -t floci-cli .
+#   docker build -f docker/Dockerfile --build-arg FLOCI_IMAGE=docker.io/floci/floci:2.7.0 -t floci-cli .
 #
 # Steps, sign-in and settings: docs/guide/guide-container.md.
 # What the image contains: docs/spec/container.md.
@@ -19,8 +19,8 @@ ARG ADAPTER_VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${ADAPTER_VERSION}" \
       -o /out/agent-cli-adapters ./cmd/agent-cli-adapters
 
-# Stage 2: both CLIs from their official sources. Ubuntu 24.04 matches the
-# glibc of Floci's JVM image, which the Claude Code installer picks a build for.
+# Stage 2: both CLIs from their official sources. The Claude Code installer
+# picks a build for the glibc here, and Floci's images have glibc too.
 FROM ubuntu:24.04 AS clis
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bash ca-certificates curl \
@@ -69,10 +69,13 @@ RUN mkdir -p -m 0700 /out/cli-logins/claude /out/cli-logins/codex
 
 # Stage 3: Floci with the three programs. Only COPY, ENV and VOLUME here, so any
 # Floci image works as the base, with or without a shell or package manager.
+# The CA certificates are for Codex, which reads the system's: Floci's published
+# image has none, and without them every Codex request fails. Claude Code has its own.
 FROM ${FLOCI_IMAGE}
 COPY --from=adapter /out/agent-cli-adapters /usr/local/bin/agent-cli-adapters
 COPY --from=clis /out/bin/ /usr/local/bin/
 COPY --from=clis --chown=1001:0 /out/cli-logins/ /app/cli-logins/
+COPY --from=clis /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 
 # Floci passes only an allowlist of variables to the adapter, so the adapter
 # finds the sign-in folders through its flags. The other variables are for

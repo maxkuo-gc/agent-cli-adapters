@@ -8,7 +8,7 @@
 
 | 名詞 | 英文對照 | 系統定義與範疇 |
 |---|---|---|
-| Floci 基底 image | `floci_base_image` | Dockerfile 的 `FLOCI_IMAGE` build 引數指定的 image，必須含 `cli` 後端。這一版只驗證過 Floci 的 JVM image（從 Floci 原始碼用它的 `docker/Dockerfile` build） |
+| Floci 基底 image | `floci_base_image` | Dockerfile 的 `FLOCI_IMAGE` build 引數指定的 image，必須含 `cli` 後端。Floci 官方發布的原生版與從 Floci 原始碼 build 的 JVM 版都驗證過 |
 | 轉接器 image | `adapter_image` | 用 `docker/Dockerfile` 以 Floci 基底 image 為底 build 出來的 image |
 | 登入資料夾 | `login_dir` | image 裡的 `/app/cli-logins`，掛一個 named volume，兩支 CLI 的設定與登入資料都在這裡 |
 | 容器使用者 | `container_user` | uid 1001、主要群組 0，Floci 的 entrypoint 降權後用這個身分執行 Floci 與它啟動的轉接器 |
@@ -24,10 +24,13 @@
 | `/usr/local/bin/codex` | Codex CLI，靜態連結的 musl 版 | 第二階段從 `github.com/openai/codex` 的 Release 下載 `codex-<架構>-unknown-linux-musl.tar.gz`，用 Dockerfile 裡寫死的 SHA-256 核對 |
 | `/app/cli-logins/claude`、`/app/cli-logins/codex` | 空資料夾，擁有者 1001:0，權限 0700（上一層 `/app/cli-logins` 是 0755，只看得到這兩個名稱） | 第二階段建好再複製過來 |
 
+| `/etc/ssl/certs/ca-certificates.crt` | 系統的 CA 憑證 | 第二階段 Ubuntu 的 `ca-certificates` 套件，蓋掉基底 image 的同名檔案 |
+
 其他檔案都來自 Floci 基底 image，Dockerfile 不改。
 
 *  **最後一階段只有 `COPY`、`ENV`、`VOLUME`**：不執行任何指令，所以不依賴基底 image 裡有沒有 shell 或套件管理工具。
-*  **不放任何憑證**：image 的任何一層都**不得（MUST NOT）** 含 `.credentials.json`、`auth.json`、token 或 API key。登入只在容器執行後發生，寫進登入資料夾的 volume。
+*  **CA 憑證是給 Codex 用的**：Codex 用系統的 CA 憑證連 HTTPS，Floci 官方的原生版 image（以 `ubi9-micro` 為底）裡一個都沒有，少了它 Codex 的每個請求都是 `modelError`。Claude Code 自己帶了一份，不受影響（2.7.0 的 arm64 image 實測）。基底 image 加過自己的 CA（例如公司的代理伺服器）時會被這份蓋掉，要在 build 完之後再加一次。
+*  **不放任何登入資料**：image 的任何一層都**不得（MUST NOT）** 含 `.credentials.json`、`auth.json`、token 或 API key。登入只在容器執行後發生，寫進登入資料夾的 volume。
 *  **CLI 的版本與 SHA-256 寫死**：沒給 build 引數時用 Dockerfile 的預設版本，預設值是最近一次驗收過的版本。換版本時要一起換兩支 CLI 各兩個架構的 SHA-256，對不上 build 就失敗。
 *  **其他來源沒有釘死**：`golang:1.27`、`ubuntu:24.04` 這兩個建置用的 image 與 apt 套件跟著上游更新，Floci 基底 image 由使用者自己 build。
 
@@ -77,5 +80,6 @@ image 跟著 build 的平台：Apple 晶片上是 linux/arm64，x86_64 上是 li
 ### Floci 基底 image
 
 *  **需要什麼**：含 `cli` 後端的 Floci（2.7.0 起的正式版；2026-12-11 合進 Floci 的 `main`），以 uid 1001 執行 Floci，`HOME` 是 `/app`
-*  **怎麼取得**：Floci 沒有發布 JVM 版的 image；從 Floci 原始碼用它的 `docker/Dockerfile` build。它在容器裡跑 Maven，沒有設定 Java 的記憶體上限：約 5.8 GiB 的 Podman VM 會 `OutOfMemoryError`，加 `--env MAVEN_OPTS=-Xmx4g` 或改用 `docker/Dockerfile.jvm-package` 包本機編譯的結果都能過（macOS 的 Podman 實測），約 15.5 GiB 的 Docker Desktop 不用調
-*  **驗證過的**：Floci `main` 的 `cb78d038b`，用它的 `docker/Dockerfile`（x86_64 Linux 的 Docker Engine）。合併前的 PR 分支 `45085fa94` 驗證過 `docker/Dockerfile`（WSL2 的 Docker Desktop 與 x86_64 Linux 的 Docker Engine）與 `docker/Dockerfile.jvm-package`（macOS 的 Podman，Floci 先在本機編譯）。都以 `eclipse-temurin:25-jre-noble` 為底
+*  **怎麼取得**：原生版直接用官方發布的 `docker.io/floci/floci:<版本>`。JVM 版 Floci 沒有發布，從 Floci 原始碼用它的 `docker/Dockerfile` build；它在容器裡跑 Maven，沒有設定 Java 的記憶體上限：約 5.8 GiB 的 Podman VM 會 `OutOfMemoryError`，加 `--env MAVEN_OPTS=-Xmx4g` 或改用 `docker/Dockerfile.jvm-package` 包本機編譯的結果都能過（macOS 的 Podman 實測），約 15.5 GiB 的 Docker Desktop 不用調
+*  **兩種的差別**：原生版沒有 Python、AWS CLI、`find` 與 `ps`；轉接器與兩支 CLI 都不需要它們
+*  **驗證過的**：2.7.0 的官方原生版與 JVM 版（macOS 的 Podman，arm64），兩支 CLI 都跑過一般對話與工具迴圈；官方原生版在 x86_64 上、以及在它裡面登入，都未驗證。較早的 Floci 只驗過 JVM 版：`main` 的 `cb78d038b`，用它的 `docker/Dockerfile`（x86_64 Linux 的 Docker Engine）。合併前的 PR 分支 `45085fa94` 驗證過 `docker/Dockerfile`（WSL2 的 Docker Desktop 與 x86_64 Linux 的 Docker Engine）與 `docker/Dockerfile.jvm-package`（macOS 的 Podman，Floci 先在本機編譯）。JVM 版都以 `eclipse-temurin:25-jre-noble` 為底

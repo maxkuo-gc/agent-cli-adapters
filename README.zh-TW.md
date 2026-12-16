@@ -106,16 +106,16 @@ Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-hom
 
 ## 用容器跑
 
-`docker/Dockerfile` 會 build 出一個 image，裡面有 Floci、轉接器、Claude Code 與 Codex CLI，給你在自己的電腦上用 Docker 或 Podman 跑。image 要自己 build（以 Floci 的 JVM image 為底），兩支 CLI 在容器裡各登入一次，登入資料留在 named volume：
+`docker/Dockerfile` 會 build 出一個 image，裡面有 Floci、轉接器、Claude Code 與 Codex CLI，給你在自己的電腦上用 Docker 或 Podman 跑。image 以 Floci 官方發布的 image 為底，兩支 CLI 在容器裡各登入一次，登入資料留在 named volume：
 
 ```bash
-docker build -f docker/Dockerfile --build-arg FLOCI_IMAGE=floci-cli-backend -t floci-cli .
+docker build -f docker/Dockerfile --build-arg FLOCI_IMAGE=docker.io/floci/floci:2.7.0 -t floci-cli .
 docker volume create floci-cli-logins
 docker run -d --name floci -p 127.0.0.1:4566:4566 -v floci-cli-logins:/app/cli-logins floci-cli
 docker exec -it -u 1001 floci claude auth login
 ```
 
-build Floci 自己的 image 需要的記憶體比 Podman 預設的 VM 多（約 5.8 GiB 會出現 `OutOfMemoryError`），解法在指南裡。怎麼 build Floci 的 image、用 Codex、用 Podman 與常見問題，見 [`docs/guide/guide-container.md`](./docs/guide/guide-container.md)。
+用 Codex、用 Podman、改從原始碼 build Floci 的 JVM image，以及常見問題，見 [`docs/guide/guide-container.md`](./docs/guide/guide-container.md)。
 
 ## 使用範圍
 
