@@ -289,7 +289,7 @@ func chooseModel(ctx context.Context, inv invocation, call protocol.Call, logger
 		family := a.Info().Family
 		if isFamily {
 			return "", false, protocol.Errorf(protocol.KindValidation,
-				"Model ID %s names a retired %s model. Map it with --model-map, or start the adapter with --default-model or --model.",
+				"Model ID %s does not name a current %s model. Map it with --model-map, or start the adapter with --default-model or --model.",
 				subject, family)
 		}
 		return "", false, protocol.Errorf(protocol.KindValidation,

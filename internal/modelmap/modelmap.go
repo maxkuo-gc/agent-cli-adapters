@@ -1,5 +1,5 @@
 // Package modelmap chooses the CLI model for a model ID: --model, then the
-// --model-map rules, then the adapter's built-in mapping, then --default-model.
+// --model-map rules, then the adapter's built-in table, then --default-model.
 // For an application inference profile, a rule that matches the profile ARN
 // comes before the rules for the profile's first model.
 // A model ID that none of them maps is rejected rather than answered by some
@@ -25,8 +25,9 @@ var crossRegionPrefixes = []string{"us.", "us-gov.", "eu.", "apac.", "jp.", "au.
 // Rules is a parsed --model-map file. The zero value has no rules.
 type Rules struct {
 	exact map[string]string
-	// prefixes is sorted longest first, so the first rule that matches a form
-	// of a model ID is the longest one for that form.
+	// prefixes is sorted longest first, and alphabetically among prefixes of
+	// the same length, so the first match is the longest and the choice does
+	// not depend on the order the JSON object was read in.
 	prefixes []prefixRule
 }
 
@@ -62,7 +63,11 @@ func Parse(data []byte) (Rules, error) {
 		}
 	}
 	sort.Slice(rules.prefixes, func(i, j int) bool {
-		return len(rules.prefixes[i].prefix) > len(rules.prefixes[j].prefix)
+		a, b := rules.prefixes[i].prefix, rules.prefixes[j].prefix
+		if len(a) != len(b) {
+			return len(a) > len(b)
+		}
+		return a < b
 	})
 	return rules, nil
 }
@@ -83,9 +88,9 @@ func check(key, model string) error {
 
 // Lookup returns the CLI model of the rule that matches modelID. A rule
 // matches the model ID as received, with its ARN prefix removed, or with its
-// cross-region prefix removed as well. An exact rule beats any prefix rule and
-// among prefix rules the longest wins. Between rules that tie, the one that
-// matches the earlier of those forms wins.
+// ARN prefix and cross-region prefix removed. An exact rule beats any prefix
+// rule; among prefix rules the longest wins, and between two of the same
+// length the one that sorts first.
 func (r Rules) Lookup(modelID string) (string, bool) {
 	forms := forms(modelID)
 	for _, id := range forms {
@@ -93,33 +98,34 @@ func (r Rules) Lookup(modelID string) (string, bool) {
 			return model, true
 		}
 	}
-	var best prefixRule
-	for _, id := range forms {
-		for _, p := range r.prefixes {
+	for _, p := range r.prefixes {
+		for _, id := range forms {
 			if strings.HasPrefix(id, p.prefix) {
-				if len(p.prefix) > len(best.prefix) {
-					best = p
-				}
-				break
+				return p.model, true
 			}
 		}
 	}
-	return best.model, best.model != ""
+	return "", false
 }
 
-// forms returns the ways a rule may write modelID, most specific first.
+// forms returns the distinct ways a rule can match modelID: as received,
+// without its ARN prefix, and without its ARN and cross-region prefixes.
 func forms(modelID string) []string {
-	forms := []string{modelID}
-	base := modelid.Base(modelID)
-	if base != modelID {
-		forms = append(forms, base)
-	}
-	for _, region := range crossRegionPrefixes {
-		if rest, ok := strings.CutPrefix(base, region); ok {
-			return append(forms, rest)
+	all := []string{modelID}
+	add := func(id string) {
+		if id != all[len(all)-1] {
+			all = append(all, id)
 		}
 	}
-	return forms
+	base := modelid.Base(modelID)
+	add(base)
+	for _, region := range crossRegionPrefixes {
+		if rest, ok := strings.CutPrefix(base, region); ok {
+			add(rest)
+			break
+		}
+	}
+	return all
 }
 
 // Source says which step chose the CLI model.

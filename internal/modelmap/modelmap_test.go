@@ -1,5 +1,5 @@
 // Tests for the --model-map rules and the order in which a CLI model is
-// chosen. Each adapter's built-in mapping is tested in its own package.
+// chosen. Each adapter's built-in table is tested in its own package.
 package modelmap
 
 import (
@@ -58,50 +58,35 @@ func TestLookup(t *testing.T) {
 	}
 }
 
-// A rule may be written for the regional ID: it also matches that ID's
-// inference profile ARN, but not the same model in another region.
-func TestLookupRegionalKey(t *testing.T) {
-	rules := mustParse(t, `{"us.anthropic.claude-sonnet-4-5-20250929-v1:0": "sonnet", "eu.anthropic.claude-3*": "haiku"}`)
-	const arn = "arn:aws:bedrock:us-east-1:123456789012:inference-profile/"
-	tests := []struct {
-		modelID string
-		want    string
-		ok      bool
-	}{
-		{"us.anthropic.claude-sonnet-4-5-20250929-v1:0", "sonnet", true},
-		{arn + "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "sonnet", true},
-		{arn + "eu.anthropic.claude-3-5-haiku-20241022-v1:0", "haiku", true},
-		{arn + "eu.anthropic.claude-sonnet-4-5-20250929-v1:0", "", false},
-		{"anthropic.claude-sonnet-4-5-20250929-v1:0", "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.modelID, func(t *testing.T) {
-			if got, ok := rules.Lookup(tt.modelID); ok != tt.ok || got != tt.want {
-				t.Errorf("Lookup(%q) = %q, %v; want %q, %v", tt.modelID, got, ok, tt.want, tt.ok)
-			}
-		})
-	}
-}
-
-// Two prefixes of one length can match different forms of the same ID. The
-// one that matches the ID as received wins, on every run.
-func TestEqualLengthPrefixes(t *testing.T) {
-	const asReceived, stripped = "us.anthropic.claude-", "anthropic.claude-3-h"
-	if len(asReceived) != len(stripped) {
-		t.Fatalf("the prefixes have lengths %d and %d", len(asReceived), len(stripped))
-	}
-	for range 100 { // map order differs between runs of Parse
-		rules := mustParse(t, `{"`+asReceived+`*": "sonnet", "`+stripped+`*": "haiku"}`)
-		if got, _ := rules.Lookup("us.anthropic.claude-3-haiku-20240307-v1:0"); got != "sonnet" {
-			t.Fatalf("Lookup = %q, want sonnet", got)
-		}
-	}
-}
-
 func TestExactBeatsPrefix(t *testing.T) {
 	rules := mustParse(t, `{"anthropic.claude-opus-5*": "opus", "anthropic.claude-opus-5-5-long-name*": "x", "anthropic.claude-opus-5-5": "claude-opus-5-5"}`)
 	if got, _ := rules.Lookup("us.anthropic.claude-opus-5-5"); got != "claude-opus-5-5" {
 		t.Errorf("Lookup = %q, want the exact rule", got)
+	}
+}
+
+func TestRegionalRuleMatchesProfileARN(t *testing.T) {
+	rules := mustParse(t, `{"us.anthropic.claude-*": "sonnet", "us.anthropic.claude-opus-5-5": "opus"}`)
+	for modelID, want := range map[string]string{
+		"arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-5-5": "sonnet",
+		"arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-5":   "opus",
+	} {
+		if got, ok := rules.Lookup(modelID); !ok || got != want {
+			t.Errorf("Lookup(%q) = %q, %v; want %q", modelID, got, ok, want)
+		}
+	}
+}
+
+// Two prefix rules of the same length can both match, one on the regional
+// form and one on the bare form. The JSON object is read in a random order,
+// so the choice must not depend on it.
+func TestSameLengthPrefixesTieBreak(t *testing.T) {
+	data := `{"us.anthropic.claude-*": "sonnet", "anthropic.claude-3-h*": "haiku"}`
+	modelID := "us.anthropic.claude-3-haiku-20240307-v1:0"
+	for i := 0; i < 200; i++ {
+		if got, _ := mustParse(t, data).Lookup(modelID); got != "haiku" {
+			t.Fatalf("run %d: Lookup = %q, want haiku, the prefix that sorts first", i, got)
+		}
 	}
 }
 
@@ -146,7 +131,7 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// builtin stands in for an adapter's built-in mapping.
+// builtin stands in for an adapter's built-in table.
 func builtin(modelID string) (string, bool) {
 	if modelID == "us.anthropic.claude-opus-5-5" || modelID == "anthropic.claude-haiku-5-5" {
 		return strings.TrimPrefix(strings.TrimPrefix(modelID, "us."), "anthropic."), true

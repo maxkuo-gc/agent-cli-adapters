@@ -37,9 +37,9 @@ type Adapter interface {
 	// CLIModel returns the CLI model name a model ID names, or false when it
 	// names no model of the CLI's family.
 	CLIModel(modelID string) (string, bool)
-	// RetiredModel reports whether a name CLIModel returned is a model the
-	// vendor has retired. Its model ID needs a --model-map rule,
-	// --default-model or --model; any other name is passed to the CLI.
+	// RetiredModel reports whether a name CLIModel returned is a model its
+	// vendor has retired. A model ID that names one needs a --model-map rule,
+	// --default-model or --model.
 	RetiredModel(name string) bool
 	// Run runs the CLI and writes the answer to out. A failure the CLI
 	// reports is written with out.Fail and returned. When ctx is canceled,
