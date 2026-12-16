@@ -15,7 +15,7 @@ agent-cli-adapters codex    # Codex CLI
 
 [Floci](https://github.com/floci-io/floci)（本機的 AWS 模擬器）的 Bedrock Runtime `cli` 後端，每個請求執行這支程式一次：從 stdin 交出請求，從 stdout 讀回 ConverseStream 事件。用 boto3 這類 SDK 呼叫 Bedrock 的程式，把 endpoint 指到 Floci，就能用你已經登入的 Claude 或 ChatGPT 訂閱回答。協定以 Floci 的 Bedrock Runtime 文件〈[CLI Backend](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md#cli-backend)〉為準。Floci 也會把 InvokeModel 與 InvokeModelWithResponseStream 的 body 轉成 Converse 呼叫，所以這兩個也能用：Anthropic Claude Messages 格式的 body 用 `claude`，`openai.*` 型號 ID 的 OpenAI Chat Completions 格式用 `codex`。
 
-**狀態：** 已發布，最新版本見 [Releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases)。Floci 的 `cli` 後端已經合進 Floci 的 `main`，但還沒有發布成正式版（最新的 2.6.0 沒有），目前要用 `main` 自己編 Floci。轉接器回答純文字對話（系統提示、多輪歷史、串流）。帶工具、圖片、文件、結構化輸出或延伸思考的請求會回 `ValidationException`。
+**狀態：** 已發布，最新版本見 [Releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases)。Floci 2.7.0 起有 `cli` 後端，2.6.0 以前的版本沒有。轉接器回答純文字對話（系統提示、多輪歷史、串流）。帶工具、圖片、文件、結構化輸出或延伸思考的請求會回 `ValidationException`。
 
 ## 安裝
 
