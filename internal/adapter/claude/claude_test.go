@@ -32,17 +32,66 @@ func fake(t *testing.T, name string) string {
 	return path
 }
 
-func received(t *testing.T, home string) (string, string) {
+func received(t *testing.T, home string) (string, []string) {
 	t.Helper()
-	system, err := os.ReadFile(filepath.Join(home, "system-prompt"))
-	if err != nil {
-		t.Fatal(err)
+	var messages []string
+	stdin := readFile(t, filepath.Join(home, "stdin"))
+	if _, err := os.Stat(filepath.Join(home, "history.jsonl")); err == nil {
+		for _, l := range readHistory(t, home) {
+			messages = append(messages, l.role+": "+texts(l.content))
+		}
+		var line struct{ Message struct{ Content []any } }
+		if err := json.Unmarshal([]byte(stdin), &line); err != nil {
+			t.Fatal(err)
+		}
+		stdin = texts(line.Message.Content)
 	}
-	stdin, err := os.ReadFile(filepath.Join(home, "stdin"))
-	if err != nil {
-		t.Fatal(err)
+	return readFile(t, filepath.Join(home, "system-prompt")), append(messages, "user: "+stdin)
+}
+
+// historyRow is one line of the history file.
+type historyRow struct {
+	role    string
+	virtual bool
+	content []any
+}
+
+func texts(content []any) string {
+	var out []string
+	for _, block := range content {
+		if text, ok := block.(map[string]any)["text"].(string); ok {
+			out = append(out, text)
+		}
 	}
-	return string(system), string(stdin)
+	return strings.Join(out, "|")
+}
+
+// readHistory reads the file the fake got with --resume and checks that every
+// line follows the one before it.
+func readHistory(t *testing.T, home string) []historyRow {
+	t.Helper()
+	var rows []historyRow
+	parent := ""
+	for line := range strings.Lines(readFile(t, filepath.Join(home, "history.jsonl"))) {
+		var l struct {
+			ParentUUID *string
+			Type, UUID string
+			IsVirtual  bool
+			Message    struct {
+				Role    string
+				Content []any
+			}
+		}
+		if err := json.Unmarshal([]byte(line), &l); err != nil {
+			t.Fatal(err)
+		}
+		if (parent == "") != (l.ParentUUID == nil) || (l.ParentUUID != nil && *l.ParentUUID != parent) || len(l.UUID) != 36 || l.Type != l.Message.Role {
+			t.Errorf("line does not follow %q: %s", parent, line)
+		}
+		parent = l.UUID
+		rows = append(rows, historyRow{l.Message.Role, l.IsVirtual, l.Message.Content})
+	}
+	return rows
 }
 
 func TestConformance(t *testing.T) {

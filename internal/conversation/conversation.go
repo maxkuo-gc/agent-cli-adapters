@@ -1,5 +1,5 @@
 // Package conversation checks a Converse body for content this version does
-// not support and turns it into a system prompt and a transcript for a CLI.
+// not support and turns it into a system prompt and messages for a CLI.
 package conversation
 
 import (
@@ -16,9 +16,6 @@ import (
 type Prompt struct {
 	// System is the system prompt; empty when the body has no system blocks.
 	System string
-	// Transcript is the conversation flattened into one text. It has no tool
-	// calls or results, so it is not enough when HasToolHistory is true.
-	Transcript string
 	// Messages is the conversation as the caller sent it, without cachePoint
 	// blocks. The last message is the user's.
 	Messages []Message
@@ -42,18 +39,9 @@ type Block struct {
 	ToolResult *ToolResult
 }
 
-// HasToolHistory reports whether the conversation has tool calls or results.
-func (p Prompt) HasToolHistory() bool {
-	for _, m := range p.Messages {
-		if len(m.toolUseIDs())+len(m.toolResultIDs()) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// transcriptPreamble opens a transcript of more than one message.
-const transcriptPreamble = "Continue this conversation. Reply as the assistant to the last user message only."
+// LastText returns the text of the last message; empty when it only has tool
+// results.
+func (p Prompt) LastText() string { return p.Messages[len(p.Messages)-1].Text() }
 
 // ignoredFields are accepted but have no effect: no CLI has a place for them.
 // Every other field except messages, system and toolConfig is rejected,
@@ -105,7 +93,7 @@ func Build(body json.RawMessage, allowTools bool) (Prompt, error) {
 	if err := checkToolHistory(messages, len(tools) > 0); err != nil {
 		return Prompt{}, err
 	}
-	return Prompt{System: system, Transcript: transcript(messages), Messages: messages, Tools: tools, Choice: choice}, nil
+	return Prompt{System: system, Messages: messages, Tools: tools, Choice: choice}, nil
 }
 
 func checkFields(fields map[string]json.RawMessage, allowTools bool) error {
@@ -256,24 +244,6 @@ func (m Message) Text() string {
 		}
 	}
 	return strings.Join(texts, "\n")
-}
-
-func transcript(messages []Message) string {
-	if len(messages) == 1 {
-		return messages[0].Text()
-	}
-	var b strings.Builder
-	b.WriteString(transcriptPreamble)
-	for _, m := range messages {
-		b.WriteString("\n\n")
-		if m.Role == "user" {
-			b.WriteString("User: ")
-		} else {
-			b.WriteString("Assistant: ")
-		}
-		b.WriteString(m.Text())
-	}
-	return b.String()
 }
 
 func invalid(message string) error {

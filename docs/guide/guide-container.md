@@ -108,7 +108,7 @@ Claude Code：
 docker exec -it -u 1001 floci claude auth login
 ```
 
-容器裡沒有瀏覽器，畫面會給一個網址。在你自己的瀏覽器打開、登入 Claude，把頁面給的授權碼貼回終端機（macOS 的 Podman 與 Linux 的 Docker Engine 實測）。
+容器裡沒有瀏覽器，畫面會給一個網址。在你自己的瀏覽器打開、登入 Claude，把頁面給的授權碼貼回終端機（macOS 的 Podman、Linux 的 Docker Engine 與 WSL2 的 Docker Desktop 實測）。
 
 Codex：
 
@@ -116,7 +116,7 @@ Codex：
 docker exec -it -u 1001 floci codex login --device-auth
 ```
 
-畫面會給一個網址與一組代碼。在你自己的瀏覽器打開網址、輸入代碼並登入 ChatGPT（macOS 的 Podman 與 Linux 的 Docker Engine 實測）。
+畫面會給一個網址與一組代碼。在你自己的瀏覽器打開網址、輸入代碼並登入 ChatGPT（macOS 的 Podman、Linux 的 Docker Engine 與 WSL2 的 Docker Desktop 實測）。
 
 確認登入狀態：
 

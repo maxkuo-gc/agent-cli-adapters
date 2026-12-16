@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -66,9 +67,9 @@ type Suite struct {
 	Usage [2]int
 	// ExtraArgs are added to every run, such as a settings directory flag.
 	ExtraArgs []string
-	// Received returns the system prompt and the transcript the fake CLI got,
-	// from what it recorded in home.
-	Received func(t *testing.T, home string) (system, transcript string)
+	// Received returns the system prompt and the messages the fake CLI got, from
+	// what it recorded in home. A message is "<role>: <text>".
+	Received func(t *testing.T, home string) (system string, messages []string)
 }
 
 // Run runs the conformance tests for s.
@@ -80,7 +81,7 @@ func Run(t *testing.T, s Suite) {
 		}
 	}
 	t.Run("answer", func(t *testing.T) { testAnswer(t, s) })
-	t.Run("multi-turn transcript", func(t *testing.T) { testMultiTurn(t, s) })
+	t.Run("history arrives as messages", func(t *testing.T) { testMultiTurn(t, s) })
 	t.Run("streams before the CLI finishes", func(t *testing.T) { testStreaming(t, s) })
 	t.Run("failures map to error kinds", func(t *testing.T) { testFailures(t, s) })
 	t.Run("missing CLI is unavailable", func(t *testing.T) { testUnavailable(t, s) })
@@ -242,9 +243,8 @@ func testAnswer(t *testing.T, s Suite) {
 	if r.Stdout != want {
 		t.Errorf("stdout =\n%s\nwant\n%s", r.Stdout, want)
 	}
-	system, transcript := s.Received(t, r.Home)
-	if system != "Be brief." || transcript != "Say hello." {
-		t.Errorf("CLI received system %q and transcript %q, want %q and %q", system, transcript, "Be brief.", "Say hello.")
+	if system, messages := s.Received(t, r.Home); system != "Be brief." || !slices.Equal(messages, []string{"user: Say hello."}) {
+		t.Errorf("CLI received system %q and messages %q, want %q and one message, %q", system, messages, "Be brief.", "Say hello.")
 	}
 	argv := readFile(t, filepath.Join(r.Home, "argv"))
 	if strings.Contains(argv, "Say hello") || strings.Contains(argv, "Be brief") {
@@ -273,11 +273,9 @@ func testMultiTurn(t *testing.T, s Suite) {
 	if r.Code != 0 {
 		t.Fatalf("exit code = %d, want 0; stdout:\n%s", r.Code, r.Stdout)
 	}
-	system, transcript := s.Received(t, r.Home)
-	want := "Continue this conversation. Reply as the assistant to the last user message only.\n\n" +
-		"User: Remember 42.\n\nAssistant: Remembered.\n\nUser: What number?"
-	if transcript != want {
-		t.Errorf("transcript = %q, want %q", transcript, want)
+	system, messages := s.Received(t, r.Home)
+	if want := []string{"user: Remember 42.", "assistant: Remembered.", "user: What number?"}; !slices.Equal(messages, want) {
+		t.Errorf("CLI received messages %q, want %q", messages, want)
 	}
 	if system != "" && system != "You are a helpful assistant." {
 		t.Errorf("system prompt without a system block = %q", system)

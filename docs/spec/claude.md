@@ -1,8 +1,8 @@
 # Claude Code 轉接器
 
-這份負責 `agent-cli-adapters claude`：怎麼啟動 Claude Code CLI（`claude`）、把系統提示與對話稿交給它、讀它的輸出、把失敗分類成錯誤種類。
+這份負責 `agent-cli-adapters claude`：怎麼啟動 Claude Code CLI（`claude`）、把系統提示與對話交給它、讀它的輸出、把失敗分類成錯誤種類。
 
-所有轉接器共用的部分（讀轉接請求、對話稿、型號 ID、事件、錯誤種類、環境變數、執行資料夾、結束方式、log）在 [`protocol.md`](./protocol.md)，這份不重複。Codex 在 [`codex.md`](./codex.md)。
+所有轉接器共用的部分（讀轉接請求、型號 ID、事件、錯誤種類、環境變數、執行資料夾、結束方式、log）在 [`protocol.md`](./protocol.md)，這份不重複。Codex 在 [`codex.md`](./codex.md)。
 
 ## 1. 核心名詞定義
 
@@ -29,7 +29,7 @@
   --max-turns 1
 ```
 
-`--model` 的值寫成同一個參數（`--model=<CLI 型號>`），值以 `-` 開頭時也不會被當成另一個旗標。對話稿從 stdin 交，寫完就關閉 stdin。Claude Code 2.1.337 實測接受這組旗標；`--max-turns` 沒有列在 `claude --help` 裡，但有作用。各旗標的作用：
+`--model` 的值寫成同一個參數（`--model=<CLI 型號>`），值以 `-` 開頭時也不會被當成另一個旗標。最後一則訊息從 stdin 交，寫完就關閉 stdin；有歷史時多兩個參數，見〈歷史怎麼交給 Claude Code〉。Claude Code 2.1.337 實測接受這組旗標；`--max-turns` 沒有列在 `claude --help` 裡，但有作用。各旗標的作用：
 
 | 旗標 | 作用 |
 |---|---|
@@ -79,11 +79,11 @@ Converse body 有 `toolConfig` 時，`claude` 的參數有兩處不同，其他�
 
 init 行（`type` 是 `system`、`subtype` 是 `init`）的 `mcp_servers` 裡，`t` 不在或 `status` 不是 `connected` 時，回 `internal`：`agent-cli-adapters could not start its tool server for Claude Code.`，結束。不結束的話，模型看不到任何工具，會當成沒有工具來回答。伺服器晚 3 秒才啟動時，Claude Code 會等它（2.1.337 實測）。
 
-### 工具歷史怎麼交給 Claude Code
+### 歷史怎麼交給 Claude Code
 
-`messages` 有工具歷史時，不從 stdin 交對話稿，改成在執行資料夾寫一份 `history.jsonl`，`claude` 多加 `--input-format stream-json --resume <執行資料夾>/history.jsonl`（絕對路徑）。Claude Code 把檔案裡的訊息當成自己經歷過的對話，原樣送給模型。有 `toolConfig` 但沒有工具歷史時，照舊用對話稿。
+`messages` 有兩則以上時，轉接器在執行資料夾寫一份 `history.jsonl`，`claude` 多加 `--input-format stream-json --resume <執行資料夾>/history.jsonl`（絕對路徑），環境變數多設 `DISABLE_AUTO_COMPACT=1`。有沒有工具都一樣，`--safe-mode` 也能跟它一起用（2.1.337 實測）。Claude Code 把檔案裡的訊息當成自己經歷過的對話，原樣送給模型。
 
-檔案一行一則訊息：
+檔案一行一則訊息。連續同角色的訊息合成一行，區塊照順序放：
 
 ```json
 {"parentUuid": null, "isSidechain": false, "type": "user", "uuid": "<v4>", "timestamp": "2026-12-16T12:00:00.000Z", "sessionId": "<v4>", "cwd": "<執行資料夾>", "message": {"role": "user", "content": [{"type": "text", "text": "Weather in Taipei?"}]}}
@@ -94,22 +94,24 @@ init 行（`type` 是 `system`、`subtype` 是 `init`）的 `mcp_servers` 裡，
 | `parentUuid` | 第一行是 `null`，之後是上一行的 `uuid` |
 | `type`、`message.role` | `user` 或 `assistant` |
 | `sessionId` | 整份檔案同一個 |
-| `message` | assistant 訊息另外有 `type: "message"`、`model`（CLI 型號）、`usage: {"input_tokens": 0, "output_tokens": 0}` |
+| `message` | assistant 訊息另外有 `type: "message"`、`model`（CLI 型號）、`usage: {"input_tokens": 5, "output_tokens": 3}` |
 | `message.content` | `text` 是 `{"type": "text", "text"}`，只有空白的不寫；`toolUse` 是 `{"type": "tool_use", "id", "name", "input"}`；`toolResult` 是 `{"type": "tool_result", "tool_use_id", "content"}`，`content` 是一段文字，`status` 是 `error` 時加 `"is_error": true`。照原本的順序，但 user 訊息的 `tool_result` 排在文字前面：Anthropic 的 API 要求這樣。一個區塊都沒有的訊息整行不寫 |
 
-最後一則 user 訊息分兩邊放：
+最後一段連續的 user 訊息（通常就是最後一則）分兩邊放：
 
-| 最後一則 | 歷史檔 | stdin |
+| 最後一段 | 歷史檔 | stdin |
 |---|---|---|
-| 有 `toolResult` | 寫到這一則的 `tool_result`（不含文字）為止，後面再加一行 assistant：`content` 是 `[{"type": "text", "text": "."}]`，最外層有 `"isVirtual": true` | 這一則的文字，沒有文字時 `content` 是空陣列 |
-| 只有文字 | 寫到前一則為止 | 這一則的文字 |
+| 有 `toolResult` | 寫到這一段的 `tool_result`（不含文字）為止，後面再加一行 assistant：`content` 是 `[{"type": "text", "text": "."}]`，最外層有 `"isVirtual": true` | 這一段的文字，沒有文字時 `content` 是空陣列 |
+| 只有文字 | 寫到前一段為止 | 這一段的文字 |
 
-stdin 是一行 `{"type": "user", "message": {"role": "user", "content": [...]}}`，寫完就關閉。
+stdin 是一行 `{"type": "user", "message": {"role": "user", "content": [...]}}`，寫完就關閉。前面沒有任何有內容的訊息時（例如全部都是 user），不寫歷史檔，也不加那兩個參數，文字用一個空行接起來從 stdin 交。
 
 *  **`isVirtual` 那一行不會送給模型**：沒有它時，Claude Code 看到歷史停在工具結果，會自己多補一則 assistant 訊息 `No response requested.`，模型會看到。
+*  **`usage` 寫小的固定數字，加上 `DISABLE_AUTO_COMPACT=1`**：Claude Code 看最後一則 assistant 的 `usage` 判斷對話有多長，不是自己數（2.1.310 實測）。它認為太長時會先把歷史換成摘要再問模型，不會有任何提示。約 1.3 MB 的歷史實測原樣送出（2.1.337）。
+*  **最後一段 user 訊息不能留在歷史檔的結尾**：那看起來像一個還沒有人回答的問題。
 *  **工具結果不能從 stdin 交**：Claude Code 載入歷史時，會把沒有結果的 `tool_use` 當成被中斷，stdin 送來的結果不算數，模型會重新呼叫工具（2.1.329 實測）。
 *  **`--no-session-persistence` 不能拿掉**：有它時 Claude Code 只讀歷史檔不寫；實測檔案沒有被改，使用者的 `~/.claude/projects` 也沒有多出東西（2.1.337）。
-*  **這個格式沒有公開**，升版可能改掉。2.1.337 實測必要的只有 `parentUuid`、`type`、`uuid`、`message` 的 `role` 與 `content`，其他欄位照 Claude Code 自己寫的樣子補上。格式失效時模型讀不到工具結果，`make acceptance` 的工具迴圈會失敗。
+*  **這個格式沒有公開**，升版可能改掉。2.1.337 實測必要的只有 `parentUuid`、`type`、`uuid`、`message` 的 `role` 與 `content`，其他欄位照 Claude Code 自己寫的樣子補上。格式失效時模型讀不到歷史，`make acceptance` 的 `SendsHistoryAsMessages` 與工具迴圈會失敗。
 
 ### 輸出怎麼讀
 

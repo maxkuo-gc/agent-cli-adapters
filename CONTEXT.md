@@ -22,13 +22,13 @@ _Avoid_：「client」「使用者」（使用者是人）；把 Floci 叫成呼
 _Avoid_：單講「請求」（分不清是轉接請求、它裡面的 Converse body，還是呼叫端打 Floci 的 HTTP 請求）
 
 **Converse body**：轉接請求裡的 `request` 欄位，是呼叫端送給 Floci 的 Converse 請求本文，Floci 原封不動轉過來。
-_Avoid_：「payload」「prompt」（轉接器從 Converse body 組出來、交給 CLI 的是系統提示與對話稿）
+_Avoid_：「payload」「prompt」（轉接器從 Converse body 組出來、交給 CLI 的是系統提示與對話）
 
 **系統提示**：Converse body 的 `system` 組成的文字，轉接器交給 CLI 的系統指示（Claude Code 是系統提示檔，Codex 是開 thread 時的 `baseInstructions`）。
-_Avoid_：「system message」（Converse 的訊息只有 user 與 assistant）；「提示詞」（分不清是系統提示還是對話稿）
+_Avoid_：「system message」（Converse 的訊息只有 user 與 assistant）；「提示詞」（分不清是系統提示還是使用者的訊息）
 
-**對話稿**：轉接器把 Converse body 的多則訊息攤平成的一段文字，交給 CLI 當成這一輪的輸入。只有一則訊息時就是那則的文字。
-_Avoid_：「prompt」「歷史」（歷史只指最後一則之前的訊息）
+**歷史**：Converse body 的 `messages` 裡，最後一則以外的訊息。轉接器用各 CLI 的原生格式重播，模型看到的是一則一則的訊息；最後一則是這一輪的輸入。
+_Avoid_：「對話稿」（把整段對話攤平成一段文字，0.4.1 以前的做法，已經不用）；「prompt」
 
 **事件**：轉接器印到 stdout 的一行 JSON，只有一個 key：ConverseStream 的事件名稱（`messageStart`、`contentBlockDelta` 等），或失敗時的 `error`（這一行叫**錯誤事件**）。兩種 operation 都印事件，`Converse` 由 Floci 組成完整回應。
 _Avoid_：「chunk」「訊息」（訊息是對話裡的一則 message）
@@ -39,7 +39,7 @@ _Avoid_：單講「工具」而分不出是哪一種；「function」（只有 C
 **工具區塊**：一個工具呼叫印出的那組事件：`contentBlockStart`、一段以上的參數、`contentBlockStop`。
 _Avoid_：「工具事件」（分不清是整組還是其中一行）
 
-**工具歷史**：`messages` 裡的 `toolUse` 與 `toolResult` 區塊，也就是前幾輪的工具呼叫與結果。用各 CLI 的原生格式重播，不寫進對話稿。
+**工具歷史**：`messages` 裡的 `toolUse` 與 `toolResult` 區塊，也就是前幾輪的工具呼叫與結果。
 _Avoid_：「工具紀錄」（容易跟 log 混在一起）
 
 **型號 ID**、**CLI 型號**：型號 ID 是轉接請求的 `modelId`，Floci 從呼叫端的 URL 原樣轉來，例如 `us.anthropic.claude-sonnet-5-5-v1:0`；CLI 型號是轉接器換算後交給 CLI 的，例如去掉跨區前綴、廠商前綴與版本後綴之後的 `claude-sonnet-5-5`，或 `--model`、`--model-map`、`--default-model` 指定的型號。型號 ID 是應用程式推論設定檔 ARN 時，換算的是轉接請求 `profileModelIds` 的第一個型號 ID，但對得上設定檔 ARN 的對照規則優先。換算規則寫在 spec。

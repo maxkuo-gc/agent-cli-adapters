@@ -130,8 +130,7 @@ func TestBuildWithTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Prompt{
-		System:     "Be brief.",
-		Transcript: got.Transcript, // not used with tool history
+		System: "Be brief.",
 		Messages: []Message{
 			{Role: "user", Blocks: []Block{{Text: "Weather?"}}},
 			{Role: "assistant", Blocks: []Block{{Text: "Let me check."}, {ToolUse: &ToolUse{ID: "a1", Name: "get_weather", Input: []byte(`{"city":"Taipei"}`)}}}},
@@ -146,9 +145,6 @@ func TestBuildWithTools(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Build() =\n%+v\nwant\n%+v", got, want)
 	}
-	if !got.HasToolHistory() {
-		t.Error("HasToolHistory() = false")
-	}
 }
 
 func TestToolChoice(t *testing.T) {
@@ -160,8 +156,8 @@ func TestToolChoice(t *testing.T) {
 		`,"toolChoice":{"tool":{"name":"get-time"}}`: {Required: true, Name: "get-time"},
 	} {
 		got, err := Build([]byte(withTools(weather+","+timeTool, rest)), true)
-		if err != nil || got.Choice != want || got.HasToolHistory() {
-			t.Errorf("toolConfig %s: choice %+v, tool history %v, error %v; want %+v", rest, got.Choice, got.HasToolHistory(), err, want)
+		if err != nil || got.Choice != want {
+			t.Errorf("toolConfig %s: choice %+v, error %v; want %+v", rest, got.Choice, err, want)
 		}
 	}
 	if got, err := Build([]byte(`{"messages":[`+ask+`],"toolConfig":null}`), true); err != nil || got.Tools != nil {

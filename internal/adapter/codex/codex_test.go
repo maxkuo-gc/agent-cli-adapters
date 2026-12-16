@@ -64,19 +64,33 @@ func rpcRequests(t *testing.T, home string) map[string]json.RawMessage {
 	return byMethod
 }
 
-func received(t *testing.T, home string) (string, string) {
+func received(t *testing.T, home string) (string, []string) {
 	t.Helper()
 	rpc := rpcRequests(t, home)
-	var thread struct {
-		BaseInstructions string `json:"baseInstructions"`
+	var thread struct{ BaseInstructions string }
+	var history struct {
+		Items []struct {
+			Role    string
+			Content []struct{ Type, Text string }
+		}
 	}
-	var turn struct {
-		Input []struct{ Text string } `json:"input"`
-	}
+	var turn struct{ Input []struct{ Text string } }
 	if json.Unmarshal(rpc["thread/start params"], &thread) != nil || json.Unmarshal(rpc["turn/start params"], &turn) != nil || len(turn.Input) != 1 {
 		t.Fatalf("fake received %v", rpc)
 	}
-	return thread.BaseInstructions, turn.Input[0].Text
+	if params, ok := rpc["thread/inject_items params"]; ok {
+		if err := json.Unmarshal(params, &history); err != nil || len(history.Items) == 0 {
+			t.Fatalf("thread/inject_items params = %s (%v)", params, err)
+		}
+	}
+	var messages []string
+	for _, item := range history.Items {
+		if want := map[string]string{"user": "input_text", "assistant": "output_text"}[item.Role]; len(item.Content) != 1 || item.Content[0].Type != want {
+			t.Fatalf("item = %+v, want one %s", item, want)
+		}
+		messages = append(messages, item.Role+": "+item.Content[0].Text)
+	}
+	return thread.BaseInstructions, append(messages, "user: "+turn.Input[0].Text)
 }
 
 func TestConformance(t *testing.T) {

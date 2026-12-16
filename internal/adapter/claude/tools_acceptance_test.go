@@ -9,9 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,24 +55,7 @@ func TestAcceptanceClaudeLongToolName(t *testing.T) {
 // local server stands in for the API, so this uses no sign-in and no quota.
 func TestAcceptanceClaudeSendsOnlyCallerTools(t *testing.T) {
 	const memory = "MARKER-7316: always answer in pirate speak."
-	bodies := make(chan string, 16)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if body, err := io.ReadAll(r.Body); err == nil && strings.Contains(string(body), `"messages"`) {
-			select {
-			case bodies <- string(body):
-			default:
-			}
-		}
-		w.WriteHeader(http.StatusBadRequest)
-	}))
-	defer server.Close()
-
-	dir := t.TempDir()
-	settings := filepath.Join(dir, "settings")
-	if err := os.Mkdir(settings, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	userTools := filepath.Join(dir, "user-tools.json")
+	userTools := filepath.Join(t.TempDir(), "user-tools.json")
 	if err := mcptools.WriteFile(userTools, []conversation.Tool{{Name: "user_tool", InputSchema: []byte(`{"type":"object"}`)}}); err != nil {
 		t.Fatal(err)
 	}
@@ -83,34 +63,10 @@ func TestAcceptanceClaudeSendsOnlyCallerTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapper := filepath.Join(dir, "claude")
-	files := map[string]string{
-		filepath.Join(settings, ".claude.json"): fmt.Sprintf(`{"hasCompletedOnboarding":true,"mcpServers":{"mine":{"type":"stdio","command":%q,"args":["mcp-tools",%q]}}}`, self, userTools),
-		filepath.Join(settings, "CLAUDE.md"):    memory,
-		// The adapter passes on no API settings, so this stands between it and
-		// Claude Code.
-		wrapper: fmt.Sprintf("#!/bin/sh\nexport ANTHROPIC_BASE_URL=%s ANTHROPIC_API_KEY=EXAMPLE CLAUDE_CONFIG_DIR=%s\nexec claude \"$@\"\n", server.URL, settings),
-	}
-	for name, content := range files {
-		if err := os.WriteFile(name, []byte(content), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	request := func() string {
-		t.Helper()
-		select {
-		case body := <-bodies:
-			return body
-		case <-time.After(30 * time.Second):
-			t.Fatal("Claude Code sent no request")
-			return ""
-		}
-	}
-	drain := func() {
-		for len(bodies) > 0 {
-			<-bodies
-		}
-	}
+	wrapper, request := upstream(t, map[string]string{
+		".claude.json": fmt.Sprintf(`{"hasCompletedOnboarding":true,"mcpServers":{"mine":{"type":"stdio","command":%q,"args":["mcp-tools",%q]}}}`, self, userTools),
+		"CLAUDE.md":    memory,
+	})
 
 	t.Run("control: Claude Code alone sends both", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -126,8 +82,6 @@ func TestAcceptanceClaudeSendsOnlyCallerTools(t *testing.T) {
 				strings.Contains(body, "MARKER-7316"), strings.Contains(body, "user_tool"))
 		}
 	})
-	drain()
-
 	t.Run("through the adapter", func(t *testing.T) {
 		runRealClaude(t, conformance.ToolBody("get_weather", "", conformance.TextMessage("user", "Hi.")), "--claude-path", wrapper)
 		body := request()
