@@ -37,6 +37,8 @@ agent-cli-adapters --version
 agent-cli-adapters --help
 ```
 
+另外有一個不列在 `--help` 的子指令 `mcp-tools <檔案>`，只由 Claude Code 執行（[`claude.md`](./claude.md)〈有工具時怎麼啟動〉）。 `[待實作: 2026-12-16-client-side-tools]`
+
 | 參數 | 子指令 | 預設 | 作用 |
 |---|---|---|---|
 | `--model` | 兩個 | 沒有，從型號 ID 換算 | 不管型號 ID 是什麼，一律用這個 CLI 型號 |
@@ -107,13 +109,13 @@ sequenceDiagram
 
 | 位置 | 不支援的 |
 |---|---|
-| Converse body 的欄位 | `toolConfig`、`outputConfig`、`guardrailConfig`、`promptVariables`；`additionalModelRequestFields` 不是 `null` 也不是 `{}` 時；下表以外、不認得的欄位 |
-| 訊息的內容區塊 | 區塊裡 `text` 與 `cachePoint` 以外的 key，包括 `image`、`document`、`video`、`toolUse`、`toolResult`、`reasoningContent`、`guardContent`、`citationsContent` |
+| Converse body 的欄位 | `outputConfig`、`guardrailConfig`、`promptVariables`；`additionalModelRequestFields` 不是 `null` 也不是 `{}` 時；下表以外、不認得的欄位 |
+| 訊息的內容區塊 | 區塊裡 `text`、`cachePoint`、`toolUse`、`toolResult` 以外的 key，包括 `image`、`document`、`video`、`reasoningContent`、`guardContent`、`citationsContent` |
 | `system` 的區塊 | 區塊裡 `text` 與 `cachePoint` 以外的 key |
 
 照收但不做任何事的欄位：`messages`、`system` 以外，只有 `inferenceConfig`、`requestMetadata`、`performanceConfig`、`serviceTier`、`additionalModelResponseFieldPaths`。區塊裡的 `cachePoint` 也照收（CLI 自己管快取）。`inferenceConfig` 的 `maxTokens`、`stopSequences`、`temperature`、`topP` 都沒有交給 CLI 的地方，回答不會被截斷。
 
-`toolConfig`、`toolUse`、`toolResult` 改成支援，規則見〈呼叫端的工具〉。 `[待實作: 2026-12-16-client-side-tools]`
+`toolConfig`、`toolUse`、`toolResult` 的規則見〈呼叫端的工具〉。 `[待實作: 2026-12-16-client-side-tools]`還沒做好的轉接器遇到這三個時，跟上表一樣回不支援。
 
 *  **`guardrailConfig` 擋下而不忽略**：忽略的話，呼叫端會以為內容有經過 guardrail 過濾。
 *  **不認得的欄位也擋下**：Bedrock 之後新增的欄位可能改變回答的意思，照收不理會讓呼叫端以為它生效了。
@@ -140,20 +142,24 @@ User: <最後一則的文字>
 
 呼叫端在 `toolConfig` 定義工具，模型決定呼叫時，轉接器把呼叫印成工具區塊、以 `stopReason: tool_use` 結束。工具由呼叫端執行，結果放在下一個轉接請求的 `toolResult`。**轉接器與 CLI 都不得（MUST NOT）執行呼叫端的工具**：轉接器跑在使用者自己的電腦上，執行的話等於讓模型直接操作那台電腦。
 
+沒有 `toolConfig` 也沒有工具歷史的請求，交給 CLI 的參數、輸入與印出的事件都跟這一節無關。
+
 #### toolConfig 怎麼檢查
+
+照 `tools` 的順序一個一個工具檢查，每個工具照下表由上往下，遇到第一個不過的就停；`tools` 都過了才看 `toolChoice`。
 
 | 情況 | 訊息 |
 |---|---|
+| `toolConfig`、`tools` 的項目、`toolSpec`、`inputSchema`、`toolChoice`、`toolChoice.tool` 有不認得的 key，不管還有沒有其他問題 | `<欄位路徑> is not supported by agent-cli-adapters yet.`，例如 `toolConfig.tools[0].systemTool`、`toolConfig.toolChoice.none` |
 | `toolConfig` 不是物件、`tools` 不是陣列、`tools` 的項目不是物件或不是剛好一個 key、`toolSpec` 沒有字串的 `name`、`description` 不是字串、`inputSchema.json` 不是物件、`strict` 不是布林、`toolChoice` 不是剛好一個 key 的物件、`toolChoice.tool` 沒有字串的 `name` | `toolConfig is not a valid tool configuration.` |
-| `toolConfig`、`toolSpec`、`inputSchema`、`toolChoice` 有不認得的 key，或 `tools` 的項目不是 `toolSpec` 或 `cachePoint` | `<欄位路徑> is not supported by agent-cli-adapters yet.`，例如 `toolConfig.tools[0].systemTool` |
 | `strict` 是 `true` | `toolConfig.tools[<i>].toolSpec.strict is not supported by agent-cli-adapters yet.` |
-| `tools` 是空陣列 | `The provided request is not valid` |
+| `tools` 是空陣列，或只有 `cachePoint` | `The provided request is not valid` |
 | `name` 含 `[a-zA-Z0-9_-]` 以外的字元，或是空字串 | `1 validation error detected: Value '<name>' at 'toolConfig.tools.<n>.member.toolSpec.name' failed to satisfy constraint: Member must satisfy regular expression pattern: [a-zA-Z0-9_-]+`，`<n>` 從 1 起算 |
-| `name` 超過 64 個字元 | 同上，最後是 `Member must have length less than or equal to 64` |
+| `name` 超過 64 個字元，而且沒有上一列的問題 | 同上，最後是 `Member must have length less than or equal to 64` |
 | 兩個工具同名 | `The tool <name> is already defined at toolConfig.tools.<i>.`，`<i>` 是後面那一個，從 0 起算 |
 | `toolChoice.tool.name` 不在 `tools` 裡 | `The tool <name> at toolConfig.toolChoice.name is not defined in tools.` |
 
-`cachePoint` 照收不做任何事，`strict: false` 等於沒給。`toolConfig` 是 `null` 時當成沒帶。
+`cachePoint` 照收不做任何事，不會出現在交給 CLI 的工具清單裡。`strict: false` 等於沒給。`toolConfig`、`toolChoice`、`description`、`strict` 是 `null` 時當成沒帶。
 
 #### 工具歷史怎麼檢查
 
@@ -162,27 +168,28 @@ User: <最後一則的文字>
 | `toolUse` 不在 assistant 訊息、`toolResult` 不在 user 訊息、缺字串的 `toolUseId` 或 `name`、`input` 不是物件、`content` 不是陣列、`status` 不是 `success` 或 `error`，或一個區塊同時有 `text`、`toolUse`、`toolResult` 裡的兩個以上 | `<區塊路徑> is not a valid content block.` |
 | `toolUse`、`toolResult` 有不認得的 key（例如 `type`），或 `toolResult.content` 的區塊不是 `text` 或 `json` | `<欄位路徑> is not supported by agent-cli-adapters yet.`，例如 `messages[2].content[0].toolResult.content[0].image` |
 | 有工具歷史，但沒有 `toolConfig` | `The toolConfig field must be defined when using toolUse and toolResult content blocks.` |
-| 一則 user 訊息的 `toolResult` 比前一則 assistant 訊息的 `toolUse` 多（前一則不是 assistant 時算 0 個） | `The number of toolResult blocks at messages.<i>.content exceeds the number of toolUse blocks of previous turn.` |
-| assistant 訊息的 `toolUse` 在下一則 user 訊息裡沒有對應的 `toolResult` | `Expected toolResult blocks at messages.<i>.content for the following Ids: <缺的 id，用逗號加空格隔開>`，有對不上的 `toolResult` 時再接 `, but found: <對不上的 id>`。`<i>` 是下一則的索引，從 0 起算 |
+| 一則訊息的 `toolResult` 比前一則訊息的 `toolUse` 多（同一個 id 出現兩次算兩個；沒有前一則、或前一則沒有 `toolUse` 時算 0 個） | `The number of toolResult blocks at messages.<i>.content exceeds the number of toolUse blocks of previous turn.` |
+| 沒有多，但有 `toolUse` 在下一則訊息裡沒有對應的 `toolResult` | `Expected toolResult blocks at messages.<i>.content for the following Ids: <缺的 id，用逗號加空格隔開>`，有對不上的 `toolResult` 時再接 `, but found: <對不上的 id>`。`<i>` 是下一則的索引，從 0 起算 |
 
 > **少一個 `toolResult`，或 `toolUseId` 對不上時一定要擋：放行的話兩支 CLI 都不報錯。** 實測 Claude Code 2.1.337 會重新呼叫已經呼叫過的工具，codex-cli 0.170.0 的模型會說工具呼叫被中止，呼叫端看不出是請求寫錯。
 
-沒有 `is not supported`、`is not a valid` 字樣的訊息都是 Bedrock 的原文。前面幾則在 floci-io/floci#11251 量過；那個 issue 提議由 Floci 先擋，定案之後轉接器的檢查仍然留著，直接執行轉接器時也擋得住。
+沒有 `is not supported`、`is not a valid` 字樣的訊息都是 Bedrock 的原文，在真的 Bedrock 上量過（大部分見 floci-io/floci#11251）。例外是空字串的名稱，Bedrock 回哪一句沒有量（未驗證）。
 
 #### 強制用工具
 
 `toolChoice` 沒給或是 `auto` 時，要不要呼叫由模型決定。是 `any` 或 `tool` 時：
 
-*  **在系統提示最後加一段**，跟前面的內容隔一個空行。`any` 是 `You must respond with a call to one of the provided tools in this turn, and with nothing else.`；`tool` 是 ``You must respond with a call to the tool `<name>` in this turn, and with nothing else.``，`<name>` 用 CLI 裡的名稱。兩支 CLI 都沒有強制呼叫工具的參數。實測三個型號各 15 次，45 次都照做，包括跟工具無關的問題（`gpt-6-sol`、`claude-haiku-5-5`、`claude-sonnet-5-5`，只給一個工具）。
-*  **模型寫的文字不印**，跟 Bedrock 一樣只回工具區塊。
-*  **模型沒有照做就是失敗**，不重試：沒有呼叫任何工具，或 `toolChoice.tool` 時呼叫了別的工具，都回 `modelError`（〈錯誤種類怎麼選〉）。
+*  **在系統提示最後加一段**，跟前面的內容隔一個空行；沒有系統提示時，Claude Code 只有這一段，Codex 接在預設的系統提示後面。`any` 是 `You must respond with a call to one of the provided tools in this turn, and with nothing else.`；`tool` 是 ``You must respond with a call to the tool `<name>` in this turn, and with nothing else.``，`<name>` 用 CLI 裡的名稱。兩支 CLI 都沒有強制呼叫工具的參數。實測三個型號各 15 次，45 次都照做，包括跟工具無關的問題（`gpt-6-sol`、`claude-haiku-5-5`、`claude-sonnet-5-5`，只給一個工具）。
+*  **模型寫的文字一律丟掉**，跟 Bedrock 一樣只回工具區塊。各 CLI 的 spec 裡「印成 `contentBlockDelta`」的文字，在這時都不印。
+*  **模型沒有照做就是失敗**，不重試：沒有呼叫任何工具，或 `toolChoice.tool` 時有任何一個呼叫是別的工具，都回 `modelError`（〈錯誤種類怎麼選〉）。前面的呼叫已經印出去時，錯誤事件接在後面。
 
 #### 工具的資料怎麼交給 CLI
 
 | 資料 | 交法 |
 |---|---|
 | 工具清單 | 名稱、描述、`inputSchema.json` 原樣。怎麼交見 [`claude.md`](./claude.md)〈有工具時怎麼啟動〉與 [`codex.md`](./codex.md)〈呼叫端的工具怎麼交給 Codex〉 |
-| `toolResult.content` | 各個 `text` 原樣、`json` 用原本的 JSON 文字，中間用換行接起來 |
+| `toolResult.content` | 一段文字：各個 `text` 原樣、`json` 用原本的 JSON 文字，中間用換行接起來。空陣列是空字串 |
+| `toolUse.input` | 原本的 JSON，key 的順序不變 |
 | 工具歷史 | 用各 CLI 的原生格式重播，不寫進對話稿 |
 
 ### 型號 ID 怎麼換算
@@ -279,7 +286,7 @@ stdout 只印事件，一行一個 JSON 物件，**每印一行就整行寫出�
 
 | 時機 | 印的事件 |
 |---|---|
-| CLI 給出一段回答文字 | `{"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"text": "<這一段>"}}}` |
+| CLI 給出一段回答文字 | `{"contentBlockDelta": {"contentBlockIndex": <n>, "delta": {"text": "<這一段>"}}}` |
 | 模型呼叫一個呼叫端的工具 `[待實作: 2026-12-16-client-side-tools]` | `{"contentBlockStart": {"contentBlockIndex": <n>, "start": {"toolUse": {"toolUseId": "<id>", "name": "<name>"}}}}`；參數一段或好幾段的 `{"contentBlockDelta": {"contentBlockIndex": <n>, "delta": {"toolUse": {"input": "<JSON 的片段>"}}}}`；`{"contentBlockStop": {"contentBlockIndex": <n>}}` |
 | CLI 正常結束 | `{"messageStop": {"stopReason": "<停止原因>"}}`，見〈停止原因〉 |
 | CLI 回報了用量，在 `messageStop` 之後 | `{"metadata": {"usage": {"inputTokens": <n>, "outputTokens": <n>, "totalTokens": <n>}}}` |
@@ -439,6 +446,28 @@ type ContentBlockDelta struct {
 
 type TextDelta struct {
 	Text string `json:"text"`
+}
+
+// ContentBlockStart opens a block for a tool call. The block's deltas are
+// ToolUseDelta, and ContentBlockStop ends it.
+type ContentBlockStart struct {
+	ContentBlockIndex int `json:"contentBlockIndex"`
+	Start             struct {
+		ToolUse struct {
+			ToolUseID string `json:"toolUseId"`
+			Name      string `json:"name"`
+		} `json:"toolUse"`
+	} `json:"start"`
+}
+
+type ToolUseDelta struct {
+	ToolUse struct {
+		Input string `json:"input"` // a piece of the JSON text
+	} `json:"toolUse"`
+}
+
+type ContentBlockStop struct {
+	ContentBlockIndex int `json:"contentBlockIndex"`
 }
 
 type MessageStop struct {
