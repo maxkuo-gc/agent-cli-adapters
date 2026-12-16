@@ -2,7 +2,8 @@
 #
 # Every fake records how it was called in $HOME, which the tests point at a
 # temporary directory: argv (one argument per line), env, stdin, the system
-# prompt file it was given, and its own PID appended to pids. The stdout lines
+# prompt, MCP, tools and history files it was given, and its own PID appended to
+# pids. The stdout lines
 # are written by hand in the shape Claude Code 2.1.x prints with
 # --output-format stream-json --verbose --include-partial-messages.
 
@@ -11,9 +12,14 @@ record_call() {
 	env > "$HOME/env"
 	echo "$$" >> "$HOME/pids"
 	while [ $# -gt 0 ]; do
-		if [ "$1" = "--system-prompt-file" ]; then
-			cp "$2" "$HOME/system-prompt"
-		fi
+		case "$1" in
+		--system-prompt-file) cp "$2" "$HOME/system-prompt" ;;
+		--mcp-config)
+			cp "$2" "$HOME/mcp.json"
+			cp "$(dirname "$2")/tools.json" "$HOME/tools.json"
+			;;
+		--resume) cp "$2" "$HOME/history.jsonl" ;;
+		esac
 		shift
 	done
 	cat > "$HOME/stdin"
