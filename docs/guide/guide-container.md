@@ -10,16 +10,16 @@
 
 ## 1. build Floci 的 image
 
-Floci 沒有發布 JVM 版的 image，要從 Floci 的原始碼 build。`cli` 後端已經合進 Floci 的 `main`，但還沒有發布成正式版（最新的 2.6.0 沒有），所以用 `main` 上的 commit：
+Floci 沒有發布 JVM 版的 image，要從 Floci 的原始碼 build。Floci 2.7.0 是第一個有 `cli` 後端的正式版，所以用 `2.7.0` 這個 tag：
 
 ```bash
 git clone https://github.com/floci-io/floci.git
 cd floci
-git switch --detach cb78d038b
+git switch --detach 2.7.0
 docker build -f docker/Dockerfile -t floci-cli-backend .
 ```
 
-`cb78d038b` 是這份指南驗證過的 commit。換成更新的 `main`，或之後有 `cli` 後端的正式版，應該也能用，但沒有驗證過。
+這份指南的 `docker build` 是用 Floci `main` 的 `cb78d038b` 驗證的；`2.7.0` 包含它之後的 Bedrock 修正，在本機用 `./mvnw package` 編譯過，但還沒有用這個 Dockerfile 驗證過。更新的正式版應該也能用，同樣沒有驗證過。
 
 Floci 會在容器裡用 Maven 編譯，第一次要十分鐘左右。完成後 `docker image ls floci-cli-backend` 會列出這個 image。
 

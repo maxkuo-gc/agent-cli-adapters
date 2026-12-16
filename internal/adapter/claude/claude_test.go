@@ -463,3 +463,60 @@ func TestRelativeClaudePath(t *testing.T) {
 		t.Errorf("exit code %d, stdout %s", r.Code, r.Stdout)
 	}
 }
+
+func TestStopReasons(t *testing.T) {
+	tests := []struct {
+		name, cliValue, want string
+		unmapped             bool
+	}{
+		{"end turn", `"end_turn"`, "end_turn", false},
+		{"max tokens", `"max_tokens"`, "max_tokens", false},
+		{"stop sequence", `"stop_sequence"`, "stop_sequence", false},
+		{"tool use", `"tool_use"`, "tool_use", false},
+		{"refusal", `"refusal"`, "content_filtered", false},
+		{"context window", `"model_context_window_exceeded"`, "model_context_window_exceeded", false},
+		{"null", `null`, "end_turn", false},
+		{"unmapped", `"pause_turn"`, "end_turn", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.WriteFile(filepath.Join(home, "stop-reason"), []byte(tt.cliValue), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r := conformance.Exec(t, conformance.Invocation{
+				Args:  []string{"claude", "--claude-path", fake(t, "stop-reason")},
+				Stdin: conformance.Call(modelID, conformance.UserText("", "Hi.")),
+				Home:  home,
+			})
+			want := `{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"Hello, "}}}
+{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"world"}}}
+{"messageStop":{"stopReason":"` + tt.want + `"}}
+{"metadata":{"usage":{"inputTokens":12,"outputTokens":3,"totalTokens":15}}}
+`
+			if r.Code != 0 || r.Stdout != want {
+				t.Errorf("exit code = %d, stdout =\n%s\nwant\n%s", r.Code, r.Stdout, want)
+			}
+			logged := strings.Contains(r.Stderr, `"msg":"cli_stop_reason_unmapped"`)
+			if logged != tt.unmapped {
+				t.Errorf("cli_stop_reason_unmapped logged = %v, want %v; stderr:\n%s", logged, tt.unmapped, r.Stderr)
+			}
+			if tt.unmapped && !strings.Contains(r.Stderr, `"stop_reason":"pause_turn"`) {
+				t.Errorf("the warning does not name the stop reason; stderr:\n%s", r.Stderr)
+			}
+		})
+	}
+}
+
+func TestNoStopReasonMeansEndTurn(t *testing.T) {
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  []string{"claude", "--claude-path", fake(t, "many-deltas")},
+		Stdin: conformance.Call(modelID, conformance.UserText("", "Hi.")),
+	})
+	if r.Code != 0 || !strings.Contains(r.Stdout, "\n"+`{"messageStop":{"stopReason":"end_turn"}}`+"\n") {
+		t.Errorf("exit code = %d, stdout tail:\n%s", r.Code, r.Stdout[max(0, len(r.Stdout)-300):])
+	}
+	if strings.Contains(r.Stderr, "cli_stop_reason_unmapped") {
+		t.Errorf("a missing stop reason was logged as unmapped:\n%s", r.Stderr)
+	}
+}

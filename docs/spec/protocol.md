@@ -14,6 +14,7 @@
 | Converse body | `converse_body` | 轉接請求的 `request` 欄位，呼叫端送給 Floci 的 Converse 請求本文，原封不動 |
 | 事件 | `event` | 轉接器印到 stdout 的一行 JSON，只有一個 key：ConverseStream 的事件名稱，或 `error` |
 | 錯誤事件 | `error_event` | key 是 `error` 的那一行，帶錯誤種類與訊息 |
+| 停止原因 | `stop_reason` | `messageStop` 的 `stopReason`，模型為什麼停下來，值是 Bedrock Converse 的停止原因，見〈停止原因〉 |
 | 錯誤種類 | `error_kind` | `validation`、`accessDenied`、`throttling`、`timeout`、`unavailable`、`modelError`、`internal`，七種，Floci 依它對到 Bedrock 的錯誤 |
 | 系統提示 | `system_prompt` | Converse body 的 `system` 組成的文字，交給 CLI 的系統指示 |
 | 對話稿 | `transcript` | 把 Converse body 的多則訊息攤平成的一段文字，交給 CLI 當成這一輪的輸入 |
@@ -224,13 +225,33 @@ stdout 只印事件，一行一個 JSON 物件，**每印一行就整行寫出�
 | 時機 | 印的事件 |
 |---|---|
 | CLI 給出一段回答文字 | `{"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"text": "<這一段>"}}}` |
-| CLI 正常結束 | `{"messageStop": {"stopReason": "end_turn"}}` |
+| CLI 正常結束 | `{"messageStop": {"stopReason": "<停止原因>"}}`，見〈停止原因〉 |
 | CLI 回報了用量，在 `messageStop` 之後 | `{"metadata": {"usage": {"inputTokens": <n>, "outputTokens": <n>, "totalTokens": <n>}}}` |
 | 失敗 | `{"error": {"kind": "<錯誤種類>", "message": "<訊息>"}}`，見〈錯誤種類怎麼選〉 |
 
 兩種 operation 印一樣的事件，`Converse` 由 Floci 組成完整回應。純文字的區塊不印 `contentBlockStart`，`messageStart` 與 `contentBlockStop` 由 Floci 補上。CLI 沒有回報用量時不印 `metadata`，Floci 會補 0。`totalTokens` 一律是 `inputTokens` 加 `outputTokens`。
 
 stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log 與除錯訊息：Floci 讀到不認得的一行會讓整個轉接請求失敗。
+
+### 停止原因
+
+`messageStop` 的 `stopReason` 照 CLI 回報的結束狀態換算成 Bedrock Converse 的值，讓呼叫端分得出回答是自己講完、被長度截斷，還是被拒絕。
+
+| `stopReason` | 意思 | 從哪裡來 |
+|---|---|---|
+| `end_turn` | 回答講完了 | Claude Code 的 `end_turn`；Codex 正常結束的 turn；CLI 沒給停止原因時 |
+| `max_tokens` | 到了輸出長度上限，回答被截斷 | Claude Code 的 `max_tokens` |
+| `stop_sequence` | 碰到停止字串 | Claude Code 的 `stop_sequence` |
+| `tool_use` | 模型要呼叫工具 | Claude Code 的 `tool_use` |
+| `content_filtered` | 模型拒絕回答 | Claude Code 的 `refusal` |
+| `model_context_window_exceeded` | 輸入加輸出超過型號的 context window | Claude Code 的 `model_context_window_exceeded` |
+| `guardrail_intervened` | guardrail 擋下 | 不會出現：Converse body 帶 `guardrailConfig` 時轉接器直接回錯誤 |
+
+各 CLI 怎麼換算見 [`claude.md`](./claude.md)〈停止原因怎麼換算〉與 [`codex.md`](./codex.md)〈通知怎麼轉成事件〉。
+
+*  **CLI 沒給停止原因就是 `end_turn`**：Floci 替沒有印 `messageStop` 的指令補上時也用這個值（回答裡沒有工具呼叫時），兩邊一致。
+*  **認不得的值也印 `end_turn`，並記一筆 `cli_stop_reason_unmapped`**：Floci 只收上表與 `malformed_model_output`、`malformed_tool_use` 這幾個值，原樣轉出 CLI 的新值會讓整個轉接請求失敗。log 讓 CLI 升版後多出來的值看得到。
+*  **只有正常結束才有停止原因**：CLI 回報失敗時照〈錯誤種類怎麼選〉印錯誤事件，不印 `messageStop`。
 
 ### 錯誤種類怎麼選
 
@@ -314,6 +335,7 @@ Floci 在轉接器沒有印錯誤事件就失敗時（非 0 結束、輸出不�
 | `cli_failed` | warn | `cli`、`error_kind`、`exit_code`（CLI 已經結束時才有） |
 | `model_substituted` | warn | `cli`、`model_id`、`profile_model_id`（換算的是 `profileModelIds` 的第一個時才有）、`cli_model`，見〈型號 ID 怎麼換算〉 |
 | `cli_output_unparsable` | warn | `cli`、`line_number` |
+| `cli_stop_reason_unmapped` | warn | `cli`、`stop_reason`（CLI 回報的原始值） |
 | `cli_started` | debug | `cli`、`cli_model`、`operation`、`request_id` |
 | `cli_finished` | debug | `cli`、`duration_ms`、`input_tokens`、`output_tokens` |
 | `run_dir_remove_failed` | warn | `error` |
@@ -358,7 +380,7 @@ type TextDelta struct {
 }
 
 type MessageStop struct {
-	StopReason string `json:"stopReason"` // always "end_turn" in this version
+	StopReason string `json:"stopReason"` // a Converse stop reason; end_turn when the CLI gives none
 }
 
 type Metadata struct {
