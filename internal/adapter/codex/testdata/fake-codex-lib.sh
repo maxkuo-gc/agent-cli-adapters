@@ -6,11 +6,31 @@
 # lines it prints are written by hand in the shape codex-cli 0.170.0 sends.
 # Request IDs are fixed: the adapter sends initialize, thread/start and
 # turn/start as 1, 2 and 3.
+#
+# Before app-server the adapter runs `codex debug models`. This file answers it
+# for every fake, with one model in the shape of the real catalog plus a field
+# the adapter does not know. The catalog app-server is then given is copied to
+# $HOME/catalog.json, because the adapter deletes its run directory.
+
+if [ "${1:-}" = debug ]; then
+	printf '%s\n' "$@" > "$HOME/debug-argv"
+	env > "$HOME/debug-env"
+	echo '{"models":[{"slug":"gpt-example","context_window":272000,"tool_mode":"code_mode_only","multi_agent_version":"v2","shell_type":"unified_exec","apply_patch_tool_type":"freeform","experimental_supported_tools":["clock"],"supports_search_tool":true,"use_responses_lite":true,"future_field":{"x":1}},{"slug":"gpt-example-2"}]}'
+	exit 0
+fi
 
 record_call() {
 	printf '%s\n' "$@" > "$HOME/argv"
 	env > "$HOME/env"
 	echo "$$" >> "$HOME/pids"
+	for arg in "$@"; do
+		case "$arg" in
+		model_catalog_json=*)
+			catalog="${arg#model_catalog_json=\"}"
+			cp "${catalog%\"}" "$HOME/catalog.json"
+			;;
+		esac
+	done
 }
 
 emit() {
