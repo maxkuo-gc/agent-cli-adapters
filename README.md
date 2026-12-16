@@ -106,16 +106,16 @@ Errors come back as Bedrock errors: not signed in is `AccessDeniedException`, a 
 
 ## Run in a container
 
-`docker/Dockerfile` builds one image with Floci, the adapter, Claude Code and the Codex CLI, for Docker or Podman on your own machine. You build it yourself on top of a Floci JVM image, sign in to each CLI once inside the container, and the sign-in stays in a named volume:
+`docker/Dockerfile` builds one image with Floci, the adapter, Claude Code and the Codex CLI, for Docker or Podman on your own machine. It starts from Floci's published image. You sign in to each CLI once inside the container, and the sign-in stays in a named volume:
 
 ```bash
-docker build -f docker/Dockerfile --build-arg FLOCI_IMAGE=floci-cli-backend -t floci-cli .
+docker build -f docker/Dockerfile --build-arg FLOCI_IMAGE=docker.io/floci/floci:2.7.0 -t floci-cli .
 docker volume create floci-cli-logins
 docker run -d --name floci -p 127.0.0.1:4566:4566 -v floci-cli-logins:/app/cli-logins floci-cli
 docker exec -it -u 1001 floci claude auth login
 ```
 
-Building Floci's own image needs more memory than Podman's default VM has (about 5.8 GiB fails with `OutOfMemoryError`); the guide gives the fixes. Building the Floci image, Codex, Podman and troubleshooting: [`docs/guide/guide-container.md`](./docs/guide/guide-container.md) (in Chinese).
+Codex, Podman, building Floci's JVM image from source instead, and troubleshooting: [`docs/guide/guide-container.md`](./docs/guide/guide-container.md) (in Chinese).
 
 ## Scope
 
