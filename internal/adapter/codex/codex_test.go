@@ -7,9 +7,12 @@ package codex_test
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -115,6 +118,88 @@ func TestCLIModel(t *testing.T) {
 	}
 }
 
+func TestModelChoice(t *testing.T) {
+	mapFile := filepath.Join(t.TempDir(), "map.json")
+	if err := os.WriteFile(mapFile, []byte(`{"anthropic.claude-opus-5-5": "gpt-6-sol"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, modelID string
+		args          []string
+		want          string
+		substituted   bool
+	}{
+		{"built-in", "us.openai.gpt-6-sol", nil, "gpt-6-sol", false},
+		{"map rule for a Claude ID", "us.anthropic.claude-opus-5-5", []string{"--model-map", mapFile}, "gpt-6-sol", true},
+		{"default model", "anthropic.claude-haiku-5-5", []string{"--default-model", "gpt-6-luna"}, "gpt-6-luna", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			r := conformance.Exec(t, conformance.Invocation{
+				Args:  append([]string{"codex", "--codex-path", fake(t, "answer")}, tt.args...),
+				Stdin: conformance.Call(tt.modelID, conformance.UserText("", "Hi.")),
+				Home:  home,
+			})
+			if r.Code != 0 {
+				t.Fatalf("exit code %d; stdout:\n%s", r.Code, r.Stdout)
+			}
+			var thread struct{ Model string }
+			if err := json.Unmarshal(rpcRequests(t, r.Home)["thread/start params"], &thread); err != nil || thread.Model != tt.want {
+				t.Errorf("thread/start model = %q (%v), want %q", thread.Model, err, tt.want)
+			}
+			if logged := strings.Contains(r.Stderr, `"msg":"model_substituted"`); logged != tt.substituted {
+				t.Errorf("model_substituted logged = %v, want %v; stderr:\n%s", logged, tt.substituted, r.Stderr)
+			}
+		})
+	}
+}
+
+func TestModelChoiceForProfile(t *testing.T) {
+	const profileARN = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/EXAMPLE"
+	mapFile := filepath.Join(t.TempDir(), "map.json")
+	if err := os.WriteFile(mapFile, []byte(`{"anthropic.claude-opus-5-5": "gpt-6-sol", "EXAMPLE": "gpt-6-luna"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	otherMap := filepath.Join(t.TempDir(), "other.json")
+	if err := os.WriteFile(otherMap, []byte(`{"anthropic.claude-opus-5-5": "gpt-6-sol"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name       string
+		profileIDs []string
+		args       []string
+		want       string
+	}{
+		{"built-in for the first entry", []string{"us.openai.gpt-6-sol"}, nil, "gpt-6-sol"},
+		{"map rule for the first entry", []string{"us.anthropic.claude-opus-5-5", "openai.gpt-6-luna"}, []string{"--model-map", otherMap}, "gpt-6-sol"},
+		{"rule on the profile id wins", []string{"anthropic.claude-opus-5-5"}, []string{"--model-map", mapFile}, "gpt-6-luna"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			r := conformance.Exec(t, conformance.Invocation{
+				Args:  append([]string{"codex", "--codex-path", fake(t, "answer")}, tt.args...),
+				Stdin: conformance.ProfileCall(profileARN, tt.profileIDs, conformance.UserText("", "Hi.")),
+				Home:  home,
+			})
+			if r.Code != 0 {
+				t.Fatalf("exit code %d; stdout:\n%s", r.Code, r.Stdout)
+			}
+			var thread struct{ Model string }
+			if err := json.Unmarshal(rpcRequests(t, r.Home)["thread/start params"], &thread); err != nil || thread.Model != tt.want {
+				t.Errorf("thread/start model = %q (%v), want %q", thread.Model, err, tt.want)
+			}
+		})
+	}
+}
+
 // run runs a fake with HOME set to home, or to a fresh directory with an
 // empty .codex in it.
 func run(t *testing.T, fakeName string, home string, extra ...string) conformance.Result {
@@ -205,6 +290,113 @@ func TestConfigProblemsStopTheRun(t *testing.T) {
 			t.Errorf("exit code %d, stdout %s", r.Code, r.Stdout)
 		}
 	})
+}
+
+// app-server gets Codex's own model catalog with every tool field turned off
+// and everything else unchanged.
+func TestCatalogOffersNoTools(t *testing.T) {
+	r := run(t, "answer", "")
+	if r.Code != 0 {
+		t.Fatalf("exit code = %d; stdout:\n%s", r.Code, r.Stdout)
+	}
+	if got := readFile(t, filepath.Join(r.Home, "debug-argv")); got != "debug\nmodels\n" {
+		t.Errorf("the catalog was read with arguments %q", got)
+	}
+	if env := readFile(t, filepath.Join(r.Home, "debug-env")); !strings.Contains(env, "CODEX_HOME="+filepath.Join(r.Home, ".codex")) {
+		t.Errorf("the catalog was read without CODEX_HOME:\n%s", env)
+	}
+	var catalog struct{ Models []map[string]any }
+	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(r.Home, "catalog.json"))), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	off := map[string]any{
+		"tool_mode": nil, "multi_agent_version": "disabled", "shell_type": "disabled", "apply_patch_tool_type": nil,
+		"experimental_supported_tools": []any{}, "supports_search_tool": false, "use_responses_lite": false,
+	}
+	want := []map[string]any{
+		{"slug": "gpt-example", "context_window": 272000.0, "future_field": map[string]any{"x": 1.0}},
+		{"slug": "gpt-example-2"},
+	}
+	for _, model := range want {
+		maps.Copy(model, off)
+	}
+	if !reflect.DeepEqual(catalog.Models, want) {
+		t.Errorf("catalog models =\n%v\nwant\n%v", catalog.Models, want)
+	}
+}
+
+// catalogHome is a HOME for the catalog fake: it answers `codex debug models`
+// with answer and exitCode.
+func catalogHome(t *testing.T, answer, exitCode string) string {
+	t.Helper()
+	home := t.TempDir()
+	if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"catalog-answer": answer, "catalog-exit": exitCode} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return home
+}
+
+// Without a catalog the model would be offered Codex's own tools, so the run
+// stops before app-server starts.
+func TestCatalogProblemsStopTheRun(t *testing.T) {
+	const good = `{"models":[{"slug":"gpt-example"}]}`
+	if r := run(t, "catalog", catalogHome(t, good, "0")); r.Code != 0 {
+		t.Fatalf("control: exit code %d, stdout %s", r.Code, r.Stdout)
+	}
+	tests := []struct{ name, answer, exitCode string }{
+		{"non-zero exit", good, "2"},
+		{"no output", "", "0"},
+		{"not JSON", "error: unrecognized subcommand", "0"},
+		{"not an object", "[]", "0"},
+		{"no models field", `{}`, "0"},
+		{"no models", `{"models":[]}`, "0"},
+		{"models not objects", `{"models":["gpt-example"]}`, "0"},
+		{"null model", `{"models":[null]}`, "0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := run(t, "catalog", catalogHome(t, tt.answer, tt.exitCode))
+			want := `{"error":{"kind":"modelError","message":"Codex CLI failed: agent-cli-adapters could not read its model list, which it needs to turn off Codex's own tools."}}`
+			if r.Code != 1 || strings.TrimSpace(r.Stdout) != want {
+				t.Errorf("exit code %d, stdout %s; want 1, %s", r.Code, r.Stdout, want)
+			}
+			if _, err := os.Stat(filepath.Join(r.Home, "argv")); err == nil {
+				t.Error("app-server was started")
+			}
+		})
+	}
+}
+
+func TestCancelWhileReadingTheCatalog(t *testing.T) {
+	home := catalogHome(t, "", "0")
+	if err := os.WriteFile(filepath.Join(home, "catalog-hang"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(filepath.Join(home, "pids")); err == nil {
+				cancel()
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:    []string{"codex", "--codex-path", fake(t, "catalog")},
+		Stdin:   conformance.Call(modelID, conformance.UserText("", "Hi.")),
+		Context: ctx,
+		Home:    home,
+	})
+	if r.Stdout != "" {
+		t.Errorf("stdout = %s, want nothing after a cancel", r.Stdout)
+	}
+	conformance.AssertStopped(t, home)
 }
 
 func TestCodexHomeFlag(t *testing.T) {

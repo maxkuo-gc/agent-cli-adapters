@@ -54,9 +54,10 @@ stdout 一行一個 JSON，依 `type` 處理：
 | 行 | 轉接器的動作 |
 |---|---|
 | `stream_event`，`event.type` 是 `content_block_delta`、`event.delta.type` 是 `text_delta` | 把 `event.delta.text` 印成一個 `contentBlockDelta` |
-| 其他 `stream_event` | 不印。包括 `message_start`、`content_block_start`、`content_block_stop`、`message_delta`、`message_stop`，以及 `delta.type` 是 `thinking_delta`、`signature_delta` 的 `content_block_delta` |
+| `stream_event`，`event.type` 是 `message_delta`、`event.delta.stop_reason` 不是 `null` | 不印，記下 `stop_reason`，有好幾則時用最後一則（〈停止原因怎麼換算〉） |
+| 其他 `stream_event` | 不印。包括 `message_start`、`content_block_start`、`content_block_stop`、`message_stop`，以及 `delta.type` 是 `thinking_delta`、`signature_delta` 的 `content_block_delta` |
 | `rate_limit_event` | 記下 `rate_limit_info.status` 與 `resetsAt`，失敗時判斷額度用（〈失敗怎麼分類〉） |
-| `result`，`is_error` 是 false | 印 `messageStop`，再印 `metadata` 的用量，結束。前面一段文字都沒印過、`result` 卻有文字時，先把 `result` 印成一個 `contentBlockDelta` |
+| `result`，`is_error` 是 false | 印 `messageStop`（`stopReason` 見〈停止原因怎麼換算〉），再印 `metadata` 的用量，結束。前面一段文字都沒印過、`result` 卻有文字時，先把 `result` 印成一個 `contentBlockDelta` |
 | `result`，`is_error` 是 true | 照〈失敗怎麼分類〉印錯誤事件，結束 |
 | `assistant`、`user`、`system`，或其他 `type` | 不印；完整的 assistant 訊息已經逐段印過 |
 | 不是合法 JSON | 跳過這一行，記一筆 `cli_output_unparsable`。是 JSON 但有欄位型別不對時不跳過，其他欄位照用 |
@@ -70,6 +71,27 @@ stdout 一行一個 JSON，依 `type` 處理：
 | `totalTokens` | 上面兩個相加 |
 
 `claude` 的 stdout 結束時還沒有 result 行，就是失敗：`modelError`，訊息 `Claude Code failed: it ended without a final result (exit code <n>).`。result 行的 `subtype` 失敗時也可能是 `success`，**不得（MUST NOT）** 拿 `subtype` 判斷成敗，只看 `is_error`：看錯的話，失敗的請求會被當成成功、回一個空的答案。
+
+### 停止原因怎麼換算
+
+`message_delta` 的 `stop_reason` 是 Anthropic Messages API 的值，Claude Code 在 `--include-partial-messages` 時原樣轉出。轉接器在 result 行（`is_error` 是 false）換成 Converse 的停止原因（[`protocol.md`](./protocol.md)〈停止原因〉）：
+
+| `stop_reason` | `stopReason` | 依據 |
+|---|---|---|
+| `end_turn` | `end_turn` | 同名 |
+| `max_tokens` | `max_tokens` | 同名 |
+| `stop_sequence` | `stop_sequence` | 同名 |
+| `tool_use` | `tool_use` | 同名 |
+| `refusal` | `content_filtered` | Bedrock 的 Converse 把 Claude 的拒絕回報成 `content_filtered`；Floci 走 Anthropic Messages API 時再換回 `refusal`（未驗證，還沒在真的 Bedrock 帳號量過） |
+| `model_context_window_exceeded` | `model_context_window_exceeded` | 同名 |
+| 沒有 `message_delta`，或 `stop_reason` 一直是 `null` | `end_turn` | 見 [`protocol.md`](./protocol.md)〈停止原因〉 |
+| 其他值，例如 `pause_turn` | `end_turn`，記一筆 `cli_stop_reason_unmapped` | `pause_turn` 只在用 server tool 時出現，轉接器關掉了所有工具 |
+
+這張表只在假的 CLI 上驗證過（未驗證：沒有對真的 Claude Code 抓過 `end_turn` 以外的值）。目前實際上只會看到其中幾個：
+
+*  **`tool_use` 不會出現**：轉接器用 `--tools ""` 關掉所有工具，模型沒有工具可以呼叫。
+*  **`stop_sequence` 不會出現**：Claude Code 沒有參數可以交停止字串，`inferenceConfig.stopSequences` 照收不用。
+*  **`max_tokens` 可能變成失敗**：輸出長度上限由 Claude Code 自己設，到了上限時 Claude Code 是照常結束、帶 `max_tokens`，還是 result 行 `is_error` 為 true（未驗證）。是後者時轉接器照〈失敗怎麼分類〉印錯誤事件。
 
 ### 失敗怎麼分類
 
@@ -121,10 +143,11 @@ type streamLine struct {
 }
 
 type streamEvent struct {
-	Type  string `json:"type"` // content_block_delta, ...
+	Type  string `json:"type"` // content_block_delta, message_delta, ...
 	Delta struct {
-		Type string `json:"type"` // text_delta, thinking_delta, ...
-		Text string `json:"text"`
+		Type       string `json:"type"` // text_delta, thinking_delta, ...
+		Text       string `json:"text"`
+		StopReason string `json:"stop_reason"` // message_delta only; null decodes as ""
 	} `json:"delta"`
 }
 

@@ -32,8 +32,14 @@ emit_text() {
 	emit "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"$1\"}}}"
 }
 
+# emit_success finishes the answer. $1, when given, is the stop_reason of the
+# message_delta event as a JSON value, such as "end_turn" or null; without it
+# no message_delta is printed.
 emit_success() {
 	emit '{"type":"stream_event","event":{"type":"content_block_stop","index":1}}'
+	if [ $# -gt 0 ]; then
+		emit "{\"type\":\"stream_event\",\"event\":{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":$1,\"stop_sequence\":null},\"usage\":{\"output_tokens\":3}}}"
+	fi
 	emit '{"type":"stream_event","event":{"type":"message_stop"}}'
 	emit '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Hello, world"}]}}'
 	emit '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1767225600,"rateLimitType":"five_hour"}}'

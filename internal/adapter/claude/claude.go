@@ -148,7 +148,24 @@ type streamEvent struct {
 	Delta struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
+		// StopReason is set on message_delta; null until the message ends.
+		StopReason string `json:"stop_reason"`
 	} `json:"delta"`
+}
+
+// stopReasons maps the Anthropic Messages stop_reason that Claude Code passes
+// through in message_delta to a Converse stopReason. A value not listed here,
+// such as pause_turn (server tools, which the adapter turns off), is reported
+// as end_turn and logged.
+var stopReasons = map[string]protocol.StopReason{
+	"end_turn":      protocol.StopEndTurn,
+	"max_tokens":    protocol.StopMaxTokens,
+	"stop_sequence": protocol.StopSequence,
+	"tool_use":      protocol.StopToolUse,
+	// Bedrock reports a Claude refusal as content_filtered; Floci maps it
+	// back to refusal for the Anthropic Messages API.
+	"refusal":                       protocol.StopContentFiltered,
+	"model_context_window_exceeded": protocol.StopContextWindowExceeded,
 }
 
 type resultUsage struct {
@@ -170,6 +187,8 @@ type reader struct {
 	started   time.Time
 	rateLimit rateLimitInfo
 	wroteText bool
+	// stopReason is the last non-null message_delta stop_reason, as Claude Code printed it.
+	stopReason string
 }
 
 func (r *reader) read(ctx context.Context, p *proc.Process) error {
@@ -219,7 +238,13 @@ func (r *reader) handle(ctx context.Context, p *proc.Process, line []byte, lineN
 	}
 	switch l.Type {
 	case "stream_event":
-		if l.Event != nil && l.Event.Type == "content_block_delta" &&
+		if l.Event == nil {
+			return false, nil
+		}
+		if l.Event.Type == "message_delta" && l.Event.Delta.StopReason != "" {
+			r.stopReason = l.Event.Delta.StopReason
+		}
+		if l.Event.Type == "content_block_delta" &&
 			l.Event.Delta.Type == "text_delta" && l.Event.Delta.Text != "" {
 			r.wroteText = true
 			return false, r.out.TextDelta(l.Event.Delta.Text)
@@ -251,7 +276,7 @@ func (r *reader) handle(ctx context.Context, p *proc.Process, line []byte, lineN
 }
 
 func (r *reader) finish(ctx context.Context, usage *resultUsage) error {
-	if err := r.out.MessageStop(); err != nil {
+	if err := r.out.MessageStop(r.converseStopReason(ctx)); err != nil {
 		return err
 	}
 	if usage == nil {
@@ -262,6 +287,20 @@ func (r *reader) finish(ctx context.Context, usage *resultUsage) error {
 		slog.String("cli", info.Name), slog.Int64("duration_ms", time.Since(r.started).Milliseconds()),
 		slog.Int("input_tokens", input), slog.Int("output_tokens", usage.OutputTokens))
 	return r.out.Metadata(input, usage.OutputTokens)
+}
+
+// converseStopReason maps the stop_reason Claude Code reported. A stream
+// without one, or with only null, is reported as end_turn.
+func (r *reader) converseStopReason(ctx context.Context) protocol.StopReason {
+	if r.stopReason == "" {
+		return protocol.StopEndTurn
+	}
+	if reason, ok := stopReasons[r.stopReason]; ok {
+		return reason
+	}
+	r.req.Logger.LogAttrs(ctx, slog.LevelWarn, "cli_stop_reason_unmapped",
+		slog.String("cli", info.Name), slog.String("stop_reason", r.stopReason))
+	return protocol.StopEndTurn
 }
 
 // classify maps the text of a failure to an error kind, or nil when nothing

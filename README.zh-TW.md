@@ -15,7 +15,7 @@ agent-cli-adapters codex    # Codex CLI
 
 [Floci](https://github.com/floci-io/floci)（本機的 AWS 模擬器）的 Bedrock Runtime `cli` 後端，每個請求執行這支程式一次：從 stdin 交出請求，從 stdout 讀回 ConverseStream 事件。用 boto3 這類 SDK 呼叫 Bedrock 的程式，把 endpoint 指到 Floci，就能用你已經登入的 Claude 或 ChatGPT 訂閱回答。協定以 Floci 的 Bedrock Runtime 文件〈[CLI Backend](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md#cli-backend)〉為準。Floci 也會把 InvokeModel 與 InvokeModelWithResponseStream 的 body 轉成 Converse 呼叫，所以這兩個也能用：Anthropic Claude Messages 格式的 body 用 `claude`，`openai.*` 型號 ID 的 OpenAI Chat Completions 格式用 `codex`。
 
-**狀態：** 已發布，最新版本見 [Releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases)。Floci 的 `cli` 後端已經合進 Floci 的 `main`，但還沒有發布成正式版（最新的 2.6.0 沒有），目前要用 `main` 自己編 Floci。轉接器回答純文字對話（系統提示、多輪歷史、串流）。帶工具、圖片、文件、結構化輸出或延伸思考的請求會回 `ValidationException`。
+**狀態：** 已發布，最新版本見 [Releases](https://github.com/maxkuo-gc/agent-cli-adapters/releases)。Floci 2.7.0 起有 `cli` 後端，2.6.0 以前的版本沒有。轉接器回答純文字對話（系統提示、多輪歷史、串流）。帶工具、圖片、文件、結構化輸出或延伸思考的請求會回 `ValidationException`。
 
 ## 安裝
 
@@ -45,19 +45,42 @@ export FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS=claude        # 或 codex
 
 Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-home`。SDK 的讀取逾時要設得比 Floci 的請求逾時（預設 300 秒）長；boto3 預設 60 秒就放棄並重試。
 
-型號 ID 會換算成 CLI 的型號名稱：
+每個請求的型號 ID 會換算成一個 CLI 型號。轉接器照下面的順序找，用第一個對上的：
 
-| 子指令 | 型號 ID | CLI 型號 |
-|---|---|---|
-| `claude` | `us.anthropic.claude-sonnet-5-5-v1:0`（Bedrock 的寫法，可帶任何跨區前綴或寫成 ARN） | `claude-sonnet-5-5` |
-| `claude` | `claude-opus-5-5` | `claude-opus-5-5` |
-| `codex` | `openai.gpt-6-sol`（這個專案的約定，Bedrock 上沒有 Codex 的型號 ID） | `gpt-6-sol` |
+1. `--model <名稱>`：不管型號 ID 是什麼，每個請求都用這個 CLI 型號，也接受 `sonnet` 這類別名。
+2. `--model-map <檔案>` 裡的規則。
+3. 內建的換算：
 
-其他型號 ID 一律拒絕，CLI 已經不提供的型號也會失敗。不管型號 ID 是什麼都要用同一個型號回答時，加 `--model <名稱>`，也接受 `sonnet` 這類別名。程式固定送已經退役的型號 ID，或送應用程式推論設定檔的 ARN（裡面沒有型號名稱）時，就用這個參數。
+   | 子指令 | 型號 ID | CLI 型號 |
+   |---|---|---|
+   | `claude` | `us.anthropic.claude-sonnet-5-5-v1:0`（Bedrock 的寫法，可帶任何跨區前綴或寫成 ARN） | `claude-sonnet-5-5` |
+   | `claude` | `claude-opus-5-5` | `claude-opus-5-5` |
+   | `codex` | `openai.gpt-6-sol`（這個專案的約定，Bedrock 上沒有 Codex 的型號 ID） | `gpt-6-sol` |
+
+   `claude` 收所有 Claude 的型號 ID，只擋已退役的型號，例如 Sonnet 4.5、Opus 4.1 與 Claude 3 系列。比轉接器新的型號照原樣交給 Claude Code。退役清單在 [`docs/spec/protocol.md`](./docs/spec/protocol.md)。
+4. `--default-model <名稱>`。
+
+都對不上的型號 ID 回 `ValidationException`，不啟動 CLI。已退役的 Claude 型號 ID 也一樣，例如 `us.anthropic.claude-sonnet-4-5-20250929-v1:0`：轉接器不會自己找另一個型號來回答。真的要回答，就在 `--model-map` 加規則，或設 `--default-model`。對照規則或 `--default-model` 選了不是型號 ID 指的那個 CLI 型號時，轉接器在 stderr 記一筆 warn 的 `model_substituted`，帶 `model_id` 與 `cli_model`。`--model` 是明確指定每個請求都用的型號，不記。
+
+`--model-map` 的檔案是一個 JSON 物件，從型號 ID 對到 CLI 型號。key 以 `*` 結尾時是前綴。key 會跟收到的型號 ID 原文比，也跟只去掉 ARN 前綴、以及去掉 ARN 前綴與跨區前綴（`us.`、`us-gov.`、`eu.`、`apac.`、`jp.`、`au.`、`ca.`、`global.`）之後的型號 ID 比。完全相同的 key 優先於任何前綴，前綴之間取最長的；一樣長時取字母順序在前的：
+
+```json
+{
+  "anthropic.claude-sonnet-4-5-20250929-v1:0": "claude-sonnet-5-5",
+  "anthropic.claude-3*": "haiku",
+  "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/EXAMPLE": "opus"
+}
+```
+
+應用程式推論設定檔的 ARN 裡沒有型號名稱，所以 Floci 另外送 `profileModelIds`：設定檔裡每個型號的型號 ID，照設定檔的順序。這時轉接器換算第一個，但先多一步：key 對得上設定檔 ARN 的規則（整個 ARN、最後一個 `/` 之後的 ID，或兩者的前綴）排在 `--model` 之後，優先於其他所有規則。沒有這種規則時，第一個型號 ID 照上面的順序走對照規則、內建的換算、`--default-model`。這時 `model_substituted` 多帶 `profile_model_id`，`model_id` 仍是設定檔 ARN。第一個型號 ID 都對不上時回錯誤，訊息寫出那個型號 ID 與設定檔。沒有 `profileModelIds` 的請求照舊用型號 ID 換算。
+
+注意：在這之前，`claude` 子指令會把任何 `anthropic.claude-*` 的型號 ID 直接交給 Claude Code。現在已退役型號的 ID 會失敗，要加規則或 `--default-model` 才會回答；其他型號 ID 與 `--model` 照舊。
 
 | 參數 | 子指令 | 意思 |
 |---|---|---|
 | `--model` | 兩個 | 每個請求都用這個 CLI 型號 |
+| `--model-map` | 兩個 | 型號 ID 對照規則的 JSON 檔，優先於內建的換算 |
+| `--default-model` | 兩個 | 沒有其他規則對上時用的 CLI 型號；預設是拒絕請求 |
 | `--claude-path`、`--codex-path` | 各自 | CLI 執行檔的路徑，預設在 `PATH` 找 |
 | `--claude-config-dir` | `claude` | 絕對路徑，設成 `CLAUDE_CONFIG_DIR` |
 | `--codex-home` | `codex` | 絕對路徑，設成 `CODEX_HOME`，預設 `$HOME/.codex` |

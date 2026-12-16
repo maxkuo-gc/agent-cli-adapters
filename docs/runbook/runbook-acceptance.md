@@ -38,6 +38,7 @@ make acceptance
 | `TestAcceptance*RemembersHistory` | 多輪的對話稿：第二輪答得出第一輪的數字 |
 | `TestAcceptanceClaudeUnknownModel` | 不存在的型號分類成 `validation` |
 | `TestAcceptance*SignedOut` | 空的設定資料夾分類成 `accessDenied`；Codex 在 5 秒內，沒有等完 401 的重試 |
+| `TestAcceptanceCodexOffersNoTools` | 真的 Codex 送給模型的請求裡沒有任何工具，系統提示只有一份（用本機的假上游，不用登入、不用額度）。對照組：直接跑 `codex exec` 時請求裡有工具 |
 | `TestAcceptanceCodexAnswersInsteadOfUsingTools` | 要它執行指令時照樣回文字，沒有卡住 |
 | `TestAcceptanceCodexTurnsOffMCPServers` | 對照組：直接開 app-server 時 `config.toml` 的標記檔 MCP 伺服器會啟動；經過轉接器則不會，`config.toml` 沒有被改 |
 
@@ -47,6 +48,8 @@ make acceptance
 |---|---|
 | 所有測試都是 `accessDenied` | CLI 沒登入，或 `AGENT_CLI_ADAPTERS_CODEX_HOME` 指錯資料夾 |
 | `exit code 1` 加上 `modelError` | 加 `-run <測試名> -v` 重跑，看 stderr；CLI 升版改了輸出格式時，對照 [`../spec/claude.md`](../spec/claude.md) 或 [`../spec/codex.md`](../spec/codex.md) 的〈輸出怎麼讀〉〈通知怎麼轉成事件〉 |
+| `OffersNoTools` 列出了工具 | Codex 升版多了工具或換了欄位：用 `codex debug models` 看型號清單，把管那個工具的欄位加進 `internal/adapter/codex/catalog.go` |
+| `OffersNoTools` 的對照組失敗 | Codex 換了請求的格式，這個測試已經驗不到東西，要改 `offeredTools` 怎麼讀 |
 | MCP 測試的對照組失敗 | Codex 不再在開 thread 時啟動 MCP 伺服器，這個測試已經驗不到東西，要換驗證方式 |
 | 不存在的型號變成 `modelError` | CLI 改了錯誤文字或代碼，照新的輸出改〈失敗怎麼分類〉與測試 |
 
@@ -54,7 +57,7 @@ make acceptance
 
 ## 3. 經過 Floci 跑一次
 
-這一步確認轉接器在 Floci 的 `cli` 後端底下能用：Floci 執行指令的方式、環境變數放行清單、boto3 收到的回應。Floci 的正式版還沒有 `cli` 後端（最新的 2.6.0 沒有），所以下面從 Floci 的 `main` 編。
+這一步確認轉接器在 Floci 的 `cli` 後端底下能用：Floci 執行指令的方式、環境變數放行清單、boto3 收到的回應。Floci 2.7.0 起的正式版有 `cli` 後端，但 release 只附 native 執行檔，所以下面從 `2.7.0` tag 編 JVM 版。
 
 1. 編轉接器：
 
@@ -65,7 +68,7 @@ make acceptance
 2. 建置 Floci。需要 JDK 25（不想裝進系統，可以解壓縮到任何資料夾，用 `JAVA_HOME` 指過去）：
 
    ```bash
-   git clone https://github.com/floci-io/floci.git && cd floci
+   git clone --branch 2.7.0 https://github.com/floci-io/floci.git && cd floci
    ./mvnw -B -q package -DskipTests -Dcheckstyle.skip
    ```
 
@@ -101,6 +104,7 @@ make acceptance
 | `ServiceUnavailableException`，訊息提到 `was not found on PATH` | Floci 的 `PATH` 找不到 CLI；在轉接器的參數加 `--claude-path` 或 `--codex-path` |
 | `AccessDeniedException` | Floci 執行時的 `HOME` 跟你登入 CLI 時不同，或指錯 `--codex-home` |
 | `ValidationException`，訊息是 `cannot use model` | 你的訂閱用不了這個型號（例如較舊的型號），換一個型號 ID |
+| `ValidationException`，訊息是 `does not name a current Claude model` | 型號 ID 在轉接器的退役清單裡，換一個目前的型號 ID |
 | `ModelErrorException`，`stderr` 欄位有內容 | 轉接器沒有印錯誤事件就失敗了；讀 `stderr` 欄位，再用 `--debug` 重跑 |
 | boto3 `ReadTimeoutError` | boto3 的讀取逾時比 Floci 的請求逾時短；腳本已經設成 330 秒，自己的程式也要調 |
 

@@ -42,6 +42,7 @@ const defaultInstructions = "You are a helpful assistant."
 
 // baseArguments turn off everything that would make Codex act as a coding
 // agent or wait for an answer nobody gives. Accepted by codex-cli 0.170.0.
+// They do not remove every tool Codex offers the model; writeCatalog does.
 var baseArguments = []string{
 	"app-server",
 	"-c", `model_reasoning_summary="none"`,
@@ -105,6 +106,10 @@ func (a *Adapter) CLIModel(modelID string) (string, bool) {
 	return name, ok && modelid.Valid(name)
 }
 
+// RetiredModel retires no name: Codex models have no Bedrock model IDs to
+// list, so the openai. convention is the whole built-in mapping.
+func (a *Adapter) RetiredModel(string) bool { return false }
+
 // Run runs one thread and one turn on a fresh `codex app-server`.
 func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Writer) error {
 	home := a.home
@@ -132,13 +137,26 @@ func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Wr
 	if path == "" {
 		path = info.Name
 	}
-	p, err := proc.Start(ctx, proc.Spec{
+	spec := proc.Spec{
 		Path:       path,
-		Args:       args,
 		Dir:        req.RunDir,
 		Env:        append(proc.FilterEnv(req.Environ), "CODEX_HOME="+home),
 		StderrCopy: req.CLIStderr,
-	})
+	}
+	catalog, err := writeCatalog(ctx, spec)
+	if err != nil {
+		var e *protocol.Error
+		if errors.As(err, &e) {
+			return out.Fail(e)
+		}
+		return err
+	}
+	catalogArg, err := catalogArgument(catalog)
+	if err != nil {
+		return out.Fail(adapter.Internal("name the Codex model list", err))
+	}
+	spec.Args = append(args, "-c", catalogArg)
+	p, err := proc.Start(ctx, spec)
 	if err != nil {
 		return out.Fail(adapter.StartFailed(info, err))
 	}
@@ -501,7 +519,9 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 }
 
 func (s *session) finish(ctx context.Context) error {
-	if err := s.out.MessageStop(); err != nil {
+	// turn/completed carries a status but no stop reason (app-server schema of
+	// codex-cli 0.174.0), so a completed turn is always end_turn.
+	if err := s.out.MessageStop(protocol.StopEndTurn); err != nil {
 		return err
 	}
 	if s.usage == nil {

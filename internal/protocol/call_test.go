@@ -5,6 +5,7 @@ package protocol
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -56,5 +57,35 @@ func TestReadCallReadError(t *testing.T) {
 	var e *Error
 	if !errors.As(err, &e) || e.Kind != KindInternal {
 		t.Errorf("ReadCall() error = %v, want an internal error", err)
+	}
+}
+
+func TestReadCallProfileModelIDs(t *testing.T) {
+	const head = `{"protocolVersion":1,"operation":"Converse","modelId":"arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/EXAMPLE","request":{"messages":[]}`
+	tests := []struct {
+		name  string
+		input string
+		want  []string
+	}{
+		{"one model", head + `,"profileModelIds":["anthropic.claude-sonnet-5-5"]}`, []string{"anthropic.claude-sonnet-5-5"}},
+		{"in order, repeats kept", head + `,"profileModelIds":["anthropic.claude-opus-5-5","anthropic.claude-haiku-5-5","anthropic.claude-opus-5-5"]}`,
+			[]string{"anthropic.claude-opus-5-5", "anthropic.claude-haiku-5-5", "anthropic.claude-opus-5-5"}},
+		{"absent", head + `}`, nil},
+		{"null", head + `,"profileModelIds":null}`, nil},
+		{"empty", head + `,"profileModelIds":[]}`, nil},
+		{"not an array", head + `,"profileModelIds":"anthropic.claude-sonnet-5-5"}`, nil},
+		{"not strings", head + `,"profileModelIds":[1]}`, nil},
+		{"unknown fields tolerated", head + `,"profileModelIds":["anthropic.claude-sonnet-5-5"],"futureField":{"x":1}}`, []string{"anthropic.claude-sonnet-5-5"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			call, err := ReadCall(strings.NewReader(tt.input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(call.ProfileModelIDs, tt.want) || (tt.want == nil && call.ProfileModelIDs != nil) {
+				t.Errorf("ProfileModelIDs = %#v, want %#v", call.ProfileModelIDs, tt.want)
+			}
+		})
 	}
 }

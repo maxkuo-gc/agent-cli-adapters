@@ -1,6 +1,6 @@
 // Tests for the Claude Code adapter. The conformance suite covers the
 // protocol through fake claude scripts in testdata; the tests here cover what
-// is specific to Claude Code: model ID mapping, flags, the failure text it
+// is specific to Claude Code: model ID mapping and the built-in model table, flags, the failure text it
 // matches, and how its stream-json lines are read. The fakes' output is
 // written by hand in the shape Claude Code 2.1.x prints, not recorded.
 package claude_test
@@ -21,7 +21,7 @@ import (
 	"github.com/maxkuo-gc/agent-cli-adapters/internal/conformance"
 )
 
-const modelID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+const modelID = "us.anthropic.claude-sonnet-5-5"
 
 func fake(t *testing.T, name string) string {
 	t.Helper()
@@ -92,6 +92,173 @@ func TestCLIModel(t *testing.T) {
 	}
 }
 
+func TestRetiredModel(t *testing.T) {
+	for name, want := range map[string]bool{
+		"claude-sonnet-4-5-20250929": true, "claude-sonnet-4-5": true, "claude-3-5-haiku-20241022": true,
+		"claude-opus-4-1-20250805": true, "claude-3-haiku-20240307": true,
+		"claude-opus-4-1": true, "claude-opus-4-0": true, "claude-sonnet-4-0": true, "claude-instant": true,
+		"claude-opus-5-5": false, "claude-sonnet-5-5": false, "claude-haiku-4-5-20251001": false,
+		"claude-opus-4-5-20251101": false, "claude-opus-9-9": false, "": false,
+	} {
+		if got := claude.New().RetiredModel(name); got != want {
+			t.Errorf("RetiredModel(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// modelRun runs the answer fake for modelID with extra flags and returns the
+// --model argument the fake received, or "" when it was not started.
+func modelRun(t *testing.T, modelID string, extra ...string) (string, conformance.Result) {
+	t.Helper()
+	return modelRunStdin(t, conformance.Call(modelID, conformance.UserText("", "Hi.")), extra...)
+}
+
+// modelRunStdin is modelRun for a whole adapter call.
+func modelRunStdin(t *testing.T, stdin string, extra ...string) (string, conformance.Result) {
+	t.Helper()
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  append([]string{"claude", "--claude-path", fake(t, "answer")}, extra...),
+		Stdin: stdin,
+	})
+	data, err := os.ReadFile(filepath.Join(r.Home, "argv"))
+	if err != nil {
+		return "", r
+	}
+	for _, arg := range strings.Split(string(data), "\n") {
+		if model, ok := strings.CutPrefix(arg, "--model="); ok {
+			return model, r
+		}
+	}
+	t.Fatalf("argv has no --model: %q", data)
+	return "", r
+}
+
+func TestModelChoice(t *testing.T) {
+	mapFile := filepath.Join(t.TempDir(), "map.json")
+	rules := `{"anthropic.claude-sonnet-4-5-20250929-v1:0": "claude-sonnet-5-5", "anthropic.claude-3*": "haiku"}`
+	if err := os.WriteFile(mapFile, []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	retired := "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+	tests := []struct {
+		name, modelID string
+		args          []string
+		want          string
+		substituted   bool
+	}{
+		{"built-in", "global.anthropic.claude-opus-5-5", nil, "claude-opus-5-5", false},
+		{"built-in with a version suffix", "us.anthropic.claude-sonnet-5-5-v1:0", nil, "claude-sonnet-5-5", false},
+		{"a model newer than the adapter goes through", "us.anthropic.claude-opus-9-9-v1:0", nil, "claude-opus-9-9", false},
+		{"a newer model is not replaced by the default", "anthropic.claude-opus-9-9", []string{"--default-model", "sonnet"}, "claude-opus-9-9", false},
+		{"map rule", retired, []string{"--model-map", mapFile}, "claude-sonnet-5-5", true},
+		{"map prefix rule", "anthropic.claude-3-5-haiku-20241022-v1:0", []string{"--model-map", mapFile}, "haiku", true},
+		{"default model", retired, []string{"--default-model", "sonnet"}, "sonnet", true},
+		{"default model not used for a built-in ID", "us.anthropic.claude-opus-5-5", []string{"--default-model", "sonnet"}, "claude-opus-5-5", false},
+		{"--model over the map, not logged", retired, []string{"--model-map", mapFile, "--model", "opus"}, "opus", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, r := modelRun(t, tt.modelID, tt.args...)
+			if r.Code != 0 || got != tt.want {
+				t.Fatalf("exit code %d, --model=%q; want 0, %q; stdout:\n%s", r.Code, got, tt.want, r.Stdout)
+			}
+			logged := strings.Contains(r.Stderr, `"msg":"model_substituted"`)
+			if logged != tt.substituted {
+				t.Errorf("model_substituted logged = %v, want %v; stderr:\n%s", logged, tt.substituted, r.Stderr)
+			}
+			if tt.substituted && !strings.Contains(r.Stderr, `"model_id":"`+tt.modelID+`","cli_model":"`+tt.want+`"`) {
+				t.Errorf("stderr lacks model_id and cli_model:\n%s", r.Stderr)
+			}
+		})
+	}
+}
+
+func TestRetiredModelIDFails(t *testing.T) {
+	modelID := "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+	got, r := modelRun(t, modelID)
+	want := `{"error":{"kind":"validation","message":"Model ID ` + modelID + ` does not name a current Claude model. Map it with --model-map, or start the adapter with --default-model or --model."}}`
+	if r.Code != 1 || strings.TrimSpace(r.Stdout) != want {
+		t.Errorf("exit code %d, stdout %s; want 1, %s", r.Code, r.Stdout, want)
+	}
+	if got != "" {
+		t.Errorf("claude was started with --model=%s", got)
+	}
+}
+
+const profileARN = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/EXAMPLE"
+
+func TestModelChoiceForProfile(t *testing.T) {
+	mapFile := filepath.Join(t.TempDir(), "map.json")
+	rules := `{"anthropic.claude-sonnet-4-5-20250929-v1:0": "claude-sonnet-5-5"}`
+	if err := os.WriteFile(mapFile, []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	arnMapFile := filepath.Join(t.TempDir(), "arn-map.json")
+	arnRules := `{"` + profileARN + `": "opus", "anthropic.claude-haiku-5-5": "sonnet"}`
+	if err := os.WriteFile(arnMapFile, []byte(arnRules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	retired := "anthropic.claude-sonnet-4-5-20250929-v1:0"
+	tests := []struct {
+		name         string
+		profileIDs   []string
+		args         []string
+		want         string
+		substituted  bool
+		profileModel string
+	}{
+		{"built-in for the first entry", []string{"us.anthropic.claude-opus-5-5", "eu.anthropic.claude-haiku-5-5"}, nil, "claude-opus-5-5", false, ""},
+		{"map rule for the first entry", []string{retired}, []string{"--model-map", mapFile}, "claude-sonnet-5-5", true, retired},
+		{"rule on the profile ARN wins", []string{"anthropic.claude-haiku-5-5"}, []string{"--model-map", arnMapFile}, "opus", true, "anthropic.claude-haiku-5-5"},
+		{"default model for the first entry", []string{retired}, []string{"--default-model", "sonnet"}, "sonnet", true, retired},
+		{"--model over the profile, not logged", []string{"anthropic.claude-haiku-5-5"}, []string{"--model-map", arnMapFile, "--model", "haiku"}, "haiku", false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, r := modelRunStdin(t, conformance.ProfileCall(profileARN, tt.profileIDs, conformance.UserText("", "Hi.")), tt.args...)
+			if r.Code != 0 || got != tt.want {
+				t.Fatalf("exit code %d, --model=%q; want 0, %q; stdout:\n%s", r.Code, got, tt.want, r.Stdout)
+			}
+			logged := strings.Contains(r.Stderr, `"msg":"model_substituted"`)
+			if logged != tt.substituted {
+				t.Errorf("model_substituted logged = %v, want %v; stderr:\n%s", logged, tt.substituted, r.Stderr)
+			}
+			wantAttrs := `"model_id":"` + profileARN + `","profile_model_id":"` + tt.profileModel + `","cli_model":"` + tt.want + `"`
+			if tt.substituted && !strings.Contains(r.Stderr, wantAttrs) {
+				t.Errorf("stderr lacks %s:\n%s", wantAttrs, r.Stderr)
+			}
+		})
+	}
+}
+
+func TestProfileWithoutModelIDs(t *testing.T) {
+	got, r := modelRunStdin(t, conformance.ProfileCall(profileARN, nil, conformance.UserText("", "Hi.")), "--default-model", "sonnet")
+	if r.Code != 0 || got != "sonnet" {
+		t.Fatalf("exit code %d, --model=%q; want 0, sonnet; stdout:\n%s", r.Code, got, r.Stdout)
+	}
+	if !strings.Contains(r.Stderr, `"model_id":"`+profileARN+`","cli_model":"sonnet"`) || strings.Contains(r.Stderr, "profile_model_id") {
+		t.Errorf("stderr:\n%s", r.Stderr)
+	}
+	_, r = modelRun(t, profileARN)
+	want := "Model ID " + profileARN + " is not a Claude model."
+	if r.Code != 1 || !strings.Contains(r.Stdout, want) {
+		t.Errorf("exit code %d, stdout %s; want 1 and %q", r.Code, r.Stdout, want)
+	}
+}
+
+func TestRetiredFirstProfileModelFails(t *testing.T) {
+	retired := "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+	got, r := modelRunStdin(t, conformance.ProfileCall(profileARN, []string{retired, "anthropic.claude-opus-5-5"}, conformance.UserText("", "Hi.")))
+	want := `{"error":{"kind":"validation","message":"Model ID ` + retired + `, the first model of application inference profile ` + profileARN +
+		`, does not name a current Claude model. Map it with --model-map, or start the adapter with --default-model or --model."}}`
+	if r.Code != 1 || strings.TrimSpace(r.Stdout) != want {
+		t.Errorf("exit code %d, stdout %s; want 1, %s", r.Code, r.Stdout, want)
+	}
+	if got != "" {
+		t.Errorf("claude was started with --model=%s", got)
+	}
+}
+
 func TestArgumentsAndFlags(t *testing.T) {
 	r := conformance.Exec(t, conformance.Invocation{
 		Args:  []string{"claude", "--claude-path", fake(t, "answer"), "--model", "sonnet", "--claude-config-dir", "/settings/EXAMPLE"},
@@ -137,7 +304,7 @@ func TestFailureMessages(t *testing.T) {
 		fake, kind, message string
 	}{
 		{"usage-limit", "throttling", "The Claude Code usage limit is reached. It resets at 2026-01-01T00:00:00Z."},
-		{"unknown-model", "validation", "Claude Code cannot use model claude-sonnet-4-5-20250929 (from model ID " + modelID + ")."},
+		{"unknown-model", "validation", "Claude Code cannot use model claude-sonnet-5-5 (from model ID " + modelID + ")."},
 		{"signed-out", "accessDenied", `Claude Code is not signed in on this machine. Run "claude auth login" and try again.`},
 		{"other-error", "modelError", "Claude Code failed: it reported an error."},
 		{"crash", "modelError", "Claude Code failed: it ended without a final result (exit code 3)."},
@@ -294,5 +461,62 @@ func TestRelativeClaudePath(t *testing.T) {
 	})
 	if r.Code != 0 {
 		t.Errorf("exit code %d, stdout %s", r.Code, r.Stdout)
+	}
+}
+
+func TestStopReasons(t *testing.T) {
+	tests := []struct {
+		name, cliValue, want string
+		unmapped             bool
+	}{
+		{"end turn", `"end_turn"`, "end_turn", false},
+		{"max tokens", `"max_tokens"`, "max_tokens", false},
+		{"stop sequence", `"stop_sequence"`, "stop_sequence", false},
+		{"tool use", `"tool_use"`, "tool_use", false},
+		{"refusal", `"refusal"`, "content_filtered", false},
+		{"context window", `"model_context_window_exceeded"`, "model_context_window_exceeded", false},
+		{"null", `null`, "end_turn", false},
+		{"unmapped", `"pause_turn"`, "end_turn", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.WriteFile(filepath.Join(home, "stop-reason"), []byte(tt.cliValue), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r := conformance.Exec(t, conformance.Invocation{
+				Args:  []string{"claude", "--claude-path", fake(t, "stop-reason")},
+				Stdin: conformance.Call(modelID, conformance.UserText("", "Hi.")),
+				Home:  home,
+			})
+			want := `{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"Hello, "}}}
+{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"world"}}}
+{"messageStop":{"stopReason":"` + tt.want + `"}}
+{"metadata":{"usage":{"inputTokens":12,"outputTokens":3,"totalTokens":15}}}
+`
+			if r.Code != 0 || r.Stdout != want {
+				t.Errorf("exit code = %d, stdout =\n%s\nwant\n%s", r.Code, r.Stdout, want)
+			}
+			logged := strings.Contains(r.Stderr, `"msg":"cli_stop_reason_unmapped"`)
+			if logged != tt.unmapped {
+				t.Errorf("cli_stop_reason_unmapped logged = %v, want %v; stderr:\n%s", logged, tt.unmapped, r.Stderr)
+			}
+			if tt.unmapped && !strings.Contains(r.Stderr, `"stop_reason":"pause_turn"`) {
+				t.Errorf("the warning does not name the stop reason; stderr:\n%s", r.Stderr)
+			}
+		})
+	}
+}
+
+func TestNoStopReasonMeansEndTurn(t *testing.T) {
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  []string{"claude", "--claude-path", fake(t, "many-deltas")},
+		Stdin: conformance.Call(modelID, conformance.UserText("", "Hi.")),
+	})
+	if r.Code != 0 || !strings.Contains(r.Stdout, "\n"+`{"messageStop":{"stopReason":"end_turn"}}`+"\n") {
+		t.Errorf("exit code = %d, stdout tail:\n%s", r.Code, r.Stdout[max(0, len(r.Stdout)-300):])
+	}
+	if strings.Contains(r.Stderr, "cli_stop_reason_unmapped") {
+		t.Errorf("a missing stop reason was logged as unmapped:\n%s", r.Stderr)
 	}
 }
