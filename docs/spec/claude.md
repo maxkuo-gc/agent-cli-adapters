@@ -37,7 +37,7 @@
 | `--setting-sources=` | 不讀任何層級的 `settings.json` |
 | `--strict-mcp-config`、`--safe-mode` | 不載入使用者設定的 MCP 伺服器與 plugin |
 | `--disable-slash-commands`、`--no-chrome` | 不啟用 slash command 與瀏覽器整合 |
-| `--permission-mode dontAsk` | 不在執行中詢問權限；沒有工具時不會用到，避免卡在等待輸入 |
+| `--permission-mode dontAsk` | 不在執行中詢問權限，直接拒絕。沒有工具時不會用到；有呼叫端的工具時，是它在呼叫送到工具伺服器之前擋下來 `[待實作: 2026-12-16-client-side-tools]` |
 | `--no-session-persistence` | 不把這次對話存進 Claude Code 的對話紀錄 |
 | `--output-format stream-json --verbose --include-partial-messages` | 逐段輸出回答，見〈輸出怎麼讀〉 |
 | `--max-turns 1` | 只跑一回合 |
@@ -45,7 +45,7 @@
 *  **系統提示檔每次都寫**：沒有系統提示時寫一個空的 `system.txt`。不給 `--system-prompt-file` 的話，`claude` 會用它自己寫程式用的系統提示，回答會像一個 coding agent。空檔案不會讓它退回那份系統提示：Claude Code 2.1.337 實測，空檔與一句 `You are a helpful assistant.` 的回答都只自稱是 Claude、說自己沒有工具，結束碼 0。
 *  **登入**：用 Claude Code 自己的登入，macOS 是鑰匙圈，轉接器不讀也不傳 token。`--claude-config-dir` 有給時設成子程序的 `CLAUDE_CONFIG_DIR`。
 
-> **用使用者自己的 `~/.claude` 時，`--safe-mode`、`--setting-sources=`、`--strict-mcp-config` 是唯一擋住使用者 MCP 伺服器與 plugin 的東西：少了任何一個，使用者的工具就可能出現在送給模型的請求裡，回答照常成功，不會有任何錯誤。** 這三個旗標擋不擋得住使用者設定的 MCP 伺服器，只在空的設定資料夾實測過，用有 MCP 伺服器的 `~/.claude` 還沒驗證（未驗證）；驗證方式同 [`codex.md`](./codex.md)〈關掉使用者的 MCP 伺服器〉的標記檔做法，列在驗收步驟裡。
+> **沒有呼叫端的工具、用使用者自己的 `~/.claude` 時，`--safe-mode`、`--setting-sources=`、`--strict-mcp-config` 是唯一擋住使用者 MCP 伺服器與 plugin 的東西：少了任何一個，使用者的工具就可能出現在送給模型的請求裡，回答照常成功，不會有任何錯誤。** 這三個旗標擋不擋得住使用者設定的 MCP 伺服器，只在空的設定資料夾實測過，用有 MCP 伺服器的 `~/.claude` 還沒驗證（未驗證）；驗證方式同 [`codex.md`](./codex.md)〈關掉使用者的 MCP 伺服器〉的標記檔做法，列在驗收步驟裡。
 
 ### 有工具時怎麼啟動 `[待實作: 2026-12-16-client-side-tools]`
 
@@ -56,9 +56,15 @@ Converse body 有 `toolConfig` 時，`claude` 的參數有兩處不同，其他�
 | `--safe-mode` | 有 | **沒有**：帶著它時 `--mcp-config` 的伺服器不會啟動（Claude Code 2.1.329 實測） |
 | `--mcp-config <執行資料夾>/mcp.json` | 沒有 | 有 |
 
-`mcp.json` 只有一個 stdio 伺服器，名稱是 `t`，指令是轉接器自己的執行檔加隱藏子指令 `mcp-tools <執行資料夾>/tools.json`，`tools.json` 是呼叫端的工具（[ADR-0002](../adr/0002-claude-code-tools-through-stub-mcp-server.md)）。工具在 Claude Code 裡叫 `mcp__t__<name>`，系統提示與歷史檔裡也用這個名稱；64 個字元的名稱加上前綴照樣可用（Claude Code 2.1.337 實測，第一輪與歷史檔都量過）。
+工具由轉接器自帶的 stub MCP 伺服器宣告（[ADR-0002](../adr/0002-claude-code-tools-through-stub-mcp-server.md)），Claude Code 照 `mcp.json` 啟動它，跟 `claude` 在同一個程序群組，一起結束：
 
-`mcp-tools` 從 stdin 一行一則讀 JSON-RPC，stdin 關閉就結束：
+```json
+{"mcpServers": {"t": {"command": "<轉接器執行檔的絕對路徑>", "args": ["mcp-tools", "<執行資料夾>/tools.json"]}}}
+```
+
+`tools.json` 是 `[{"name", "description", "inputSchema"}]`，沒有描述時 `description` 是空字串。工具在 Claude Code 裡叫 `mcp__t__<name>`，系統提示與歷史檔裡也用這個名稱；64 個字元的名稱加上前綴照樣可用（Claude Code 2.1.337 實測，第一輪與歷史檔都量過）。
+
+`mcp-tools` 從 stdin 一行一則讀 JSON-RPC，stdin 關閉就以結束碼 0 結束。`tools.json` 讀不到或解析失敗時以結束碼 1 結束，Claude Code 的 init 行就會顯示沒有連上。
 
 | 收到 | 回應 |
 |---|---|
@@ -69,7 +75,7 @@ Converse body 有 `toolConfig` 時，`claude` 的參數有兩處不同，其他�
 | 其他請求 | 錯誤 `-32601` |
 | 通知 | 不理會 |
 
-> **拿掉 `--safe-mode` 之後，擋住使用者設定的是 `--setting-sources=`、`--strict-mcp-config` 與 `--tools ""`。** Claude Code 2.1.337 實測：`--setting-sources=` 單獨就擋住使用者的 `CLAUDE.md`（對照組不帶它時讀得到），init 行只列出伺服器 `t`。
+> **拿掉 `--safe-mode` 之後，擋住使用者設定的是 `--setting-sources=`、`--strict-mcp-config`、`--tools ""` 與 `--disable-slash-commands`。** Claude Code 2.1.337 實測：`--setting-sources=` 單獨就擋住使用者的 `CLAUDE.md`（對照組不帶它時讀得到），init 行只列出伺服器 `t`。
 
 init 行（`type` 是 `system`、`subtype` 是 `init`）的 `mcp_servers` 裡，`t` 不在或 `status` 不是 `connected` 時，回 `internal`：`agent-cli-adapters could not start its tool server for Claude Code.`，結束。不結束的話，模型看不到任何工具，會當成沒有工具來回答。伺服器晚 3 秒才啟動時，Claude Code 會等它（2.1.337 實測）。
 
@@ -87,14 +93,15 @@ init 行（`type` 是 `system`、`subtype` 是 `init`）的 `mcp_servers` 裡，
 |---|---|
 | `parentUuid` | 第一行是 `null`，之後是上一行的 `uuid` |
 | `type`、`message.role` | `user` 或 `assistant` |
-| `message` | assistant 訊息另外有 `type: "message"`、`model`（CLI 型號）、`usage`（兩個 0） |
-| `message.content` | `text` 是 `{"type": "text", "text"}`，只有空白的不寫；`toolUse` 是 `{"type": "tool_use", "id", "name", "input"}`；`toolResult` 是 `{"type": "tool_result", "tool_use_id", "content"}`，`status` 是 `error` 時加 `"is_error": true`。一個區塊都沒有的訊息整行不寫 |
+| `sessionId` | 整份檔案同一個 |
+| `message` | assistant 訊息另外有 `type: "message"`、`model`（CLI 型號）、`usage: {"input_tokens": 0, "output_tokens": 0}` |
+| `message.content` | `text` 是 `{"type": "text", "text"}`，只有空白的不寫；`toolUse` 是 `{"type": "tool_use", "id", "name", "input"}`；`toolResult` 是 `{"type": "tool_result", "tool_use_id", "content"}`，`content` 是一段文字，`status` 是 `error` 時加 `"is_error": true`。照原本的順序，但 user 訊息的 `tool_result` 排在文字前面：Anthropic 的 API 要求這樣。一個區塊都沒有的訊息整行不寫 |
 
 最後一則 user 訊息分兩邊放：
 
 | 最後一則 | 歷史檔 | stdin |
 |---|---|---|
-| 有 `toolResult` | 寫到含這些 `tool_result` 的那一行，後面再加一行 assistant：`content` 是 `[{"type": "text", "text": "."}]`，最外層有 `"isVirtual": true` | 這一則的文字，沒有文字時 `content` 是空陣列 |
+| 有 `toolResult` | 寫到這一則的 `tool_result`（不含文字）為止，後面再加一行 assistant：`content` 是 `[{"type": "text", "text": "."}]`，最外層有 `"isVirtual": true` | 這一則的文字，沒有文字時 `content` 是空陣列 |
 | 只有文字 | 寫到前一則為止 | 這一則的文字 |
 
 stdin 是一行 `{"type": "user", "message": {"role": "user", "content": [...]}}`，寫完就關閉。
@@ -117,7 +124,7 @@ stdout 一行一個 JSON，依 `type` 處理：
 | 工具區塊裡的 `content_block_delta`，`delta.type` 是 `input_json_delta` `[待實作: 2026-12-16-client-side-tools]` | `partial_json` 不是空字串就印成一段參數 |
 | 工具區塊的 `content_block_stop` `[待實作: 2026-12-16-client-side-tools]` | 一段參數都沒印過就先印 `{}`，再印 `contentBlockStop` |
 | 印過工具區塊之後，`message_delta` 的 `stop_reason` 是 `tool_use` `[待實作: 2026-12-16-client-side-tools]` | 印 `messageStop`。之後只等 `result` 行，其他的行都不看 |
-| 已經因為 `tool_use` 印過 `messageStop` 之後的 `result`，不管 `is_error` `[待實作: 2026-12-16-client-side-tools]` | 印 `metadata` 的用量，結束。這時的 result 行是 `is_error: true`、`subtype: error_max_turns`，是 `--max-turns 1` 的正常結果，沒有多呼叫一次模型（2.1.329 與 2.1.337 實測）。stdout 先關閉時不印 `metadata`，照樣算成功 |
+| 已經因為 `tool_use` 印過 `messageStop` 之後的 `result`，不管 `is_error` `[待實作: 2026-12-16-client-side-tools]` | 印 `metadata` 的用量，結束。這時的 result 行是 `is_error: true`、`subtype: error_max_turns`，是 `--max-turns 1` 的正常結果，沒有多呼叫一次模型（2.1.329 與 2.1.337 實測）。模型的回應在 `message_delta` 就完整了，所以這一行說什麼都不改變結果。stdout 先關閉時不印 `metadata`，照樣算成功 |
 | `rate_limit_event` | 記下 `rate_limit_info.status` 與 `resetsAt`，失敗時判斷額度用（〈失敗怎麼分類〉） |
 | `result`，`is_error` 是 false | 印 `messageStop`（`stopReason` 見〈停止原因怎麼換算〉），再印 `metadata` 的用量，結束。前面一段文字都沒印過、`result` 卻有文字時，先把 `result` 印成一個 `contentBlockDelta` |
 | `result`，`is_error` 是 true | 照〈失敗怎麼分類〉印錯誤事件，結束 |

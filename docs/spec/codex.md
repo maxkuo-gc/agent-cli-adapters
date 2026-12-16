@@ -92,7 +92,7 @@ Codex 給模型哪些工具，除了旗標還看它的型號清單。**只用上
 
 ### JSON-RPC 的往來
 
-轉接器依序送下面四則，每個請求等到它的回應才送下一則。`id` 依序是 1、2、3。
+轉接器依序送下面四則，每個請求等到它的回應才送下一則。`id` 從 1 開始依序加 1。有呼叫端的工具時多一則，見〈呼叫端的工具怎麼交給 Codex〉。
 
 | 順序 | 訊息 | 內容 |
 |---|---|---|
@@ -153,17 +153,17 @@ Converse body 有 `toolConfig` 時，往來多了兩個地方：
 
 | 通知或請求 | 轉接器的動作 |
 |---|---|
-| `rawResponseItem/completed`，`params.item.type` 是 `function_call`，`call_id` 不是重播進去的 | 印一個工具區塊：`toolUseId` 是 `call_id`，參數是 `arguments` 原樣的一段（空字串時是 `{}`）。`name` 不是呼叫端的工具，或 `arguments` 不是 JSON 物件（`Codex CLI failed: it called a tool with input that is not a JSON object.`）時回 `modelError`，結束 |
-| 印過工具區塊之後的 `rawResponse/completed` | 印 `messageStop`（`tool_use`），用 `params.usage` 印 `metadata`，馬上結束。不等 `turn/completed`：Codex 在等工具的結果，不會送 |
-| app-server 送來的 `item/tool/call` 請求 | 不回應。同一個 `callId` 已經印過就不理會；沒印過代表這版 Codex 不送原始事件，用 `tool`、`arguments`、`callId` 印這一個工具區塊與 `messageStop`，馬上結束，並記一筆 `codex_raw_events_missing` |
-| 印過工具區塊，離最後一則 `rawResponseItem/completed` 10 秒還沒有 `rawResponse/completed` | 印 `messageStop`（`tool_use`），不印 `metadata`，結束 |
+| `rawResponseItem/completed`，`params.item.type` 是 `function_call`，`call_id` 不是重播進去的 | 印一個工具區塊：`toolUseId` 是 `call_id`，參數是 `arguments`（一段字串）原樣的一段。`name` 不合（[`protocol.md`](./protocol.md)〈錯誤種類怎麼選〉），或 `arguments` 不是 JSON 物件（`Codex CLI failed: it called a tool with input that is not a JSON object.`）時回 `modelError`，結束 |
+| 印過工具區塊之後的 `rawResponse/completed` | 印 `messageStop`（`tool_use`），用 `params.usage` 的 `inputTokens` 與 `outputTokens` 印 `metadata`，馬上結束，不送 `turn/interrupt`。不等 `turn/completed`：Codex 在等工具的結果，不會送 |
+| app-server 送來的 `item/tool/call` 請求 | 不回應。同一個 `callId` 已經印過就不理會；沒印過代表這版 Codex 不送原始事件，用 `tool`、`arguments`（這裡是 JSON 值，不是字串）、`callId` 印這一個工具區塊與 `messageStop`，馬上結束，並記一筆 `codex_raw_events_missing`。名稱與參數的檢查同第一列 |
+| 離最後一個印出的工具區塊 10 秒，還沒有 `rawResponse/completed` | 印 `messageStop`（`tool_use`），不印 `metadata`，結束 |
 
 > **不能用 `item/tool/call` 判斷工具叫完了沒：它可能比 `rawResponse/completed` 還晚到，看到完成就結束會漏掉最後一個呼叫，而且沒有任何錯誤。** 真的後端 12 次裡有 2 次這樣（0.170.0，一次三個呼叫）。原始項目一定在 `rawResponse/completed` 之前到齊。
 
 > **重播進去的 `function_call` 也會變成 `rawResponseItem/completed`，要用 `call_id` 濾掉：不濾的話，上一輪的呼叫會被當成這一輪的，再回給呼叫端一次。**
 
 *  **10 秒的等待只在上游出錯時用到**：呼叫送出後上游斷線或回 `response.failed`，Codex 不送任何通知，一直等工具結果（三個版本用假上游實測）。正常時完成通知在最後一個呼叫之後 0.2 秒內就到。
-*  **工具名稱或參數不對時要在原始項目就停**：Codex 對這兩種不送 `item/tool/call`，會自己補一個錯誤結果、再問一次模型。
+*  **工具名稱或參數不對時要在原始項目就停**：名稱不存在，或 `arguments` 不是合法的 JSON 時，Codex 不送 `item/tool/call`，會自己補一個錯誤結果、再問一次模型。是合法的 JSON 但不是物件時，它照常送。
 *  **一個回應可以有好幾個呼叫**，靠型號清單的 `use_responses_lite: false`。實測要比較三個城市時 10 次都一次回三個；兩個城市時 10 次裡 7 次一次回兩個，3 次模型自己分兩輪（0.170.0 與 0.178.0 合計）。
 *  **`experimentalRawEvents` 沒有公開**，不在 `codex app-server generate-json-schema` 的輸出裡，升版可能拿掉。拿掉時還能用，只是一個回應剩一個工具呼叫，`make acceptance` 的三個工具呼叫那一題會失敗。
 
@@ -208,6 +208,31 @@ type rpcMessage struct {
 type agentMessageDelta struct {
 	ItemID string `json:"itemId"`
 	Delta  string `json:"delta"`
+}
+
+// rawResponseItem is in the params of rawResponseItem/completed.
+type rawResponseItem struct {
+	Item struct {
+		Type      string `json:"type"` // function_call, message, ...
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+		CallID    string `json:"call_id"`
+	} `json:"item"`
+}
+
+// rawResponse is the params of rawResponse/completed.
+type rawResponse struct {
+	Usage *struct {
+		InputTokens  int `json:"inputTokens"`
+		OutputTokens int `json:"outputTokens"`
+	} `json:"usage"`
+}
+
+// toolCall is the params of the item/tool/call request.
+type toolCall struct {
+	CallID    string          `json:"callId"`
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
 }
 
 type errorNotification struct {

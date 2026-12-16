@@ -65,9 +65,6 @@ func parseToolConfig(raw json.RawMessage) ([]Tool, Choice, error) {
 	if isNull(fields["tools"]) || json.Unmarshal(fields["tools"], &items) != nil {
 		return nil, Choice{}, invalid(badToolConfig)
 	}
-	if len(items) == 0 {
-		return nil, Choice{}, invalid("The provided request is not valid")
-	}
 	var tools []Tool
 	for i, item := range items {
 		path := fmt.Sprintf("toolConfig.tools[%d]", i)
@@ -90,6 +87,10 @@ func parseToolConfig(raw json.RawMessage) ([]Tool, Choice, error) {
 			return nil, Choice{}, invalid(fmt.Sprintf("The tool %s is already defined at toolConfig.tools.%d.", tool.Name, i))
 		}
 		tools = append(tools, tool)
+	}
+	if len(tools) == 0 {
+		// Empty, or nothing but cachePoint.
+		return nil, Choice{}, invalid("The provided request is not valid")
 	}
 	choice, err := parseToolChoice(fields["toolChoice"], tools)
 	return tools, choice, err
