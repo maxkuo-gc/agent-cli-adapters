@@ -141,7 +141,7 @@ client = boto3.client(
     region_name="us-east-1",
     aws_access_key_id="test",  # EXAMPLE: Floci does not check credentials
     aws_secret_access_key="test",  # EXAMPLE
-    config=Config(read_timeout=330, retries={"max_attempts": 1}),
+    config=Config(read_timeout=330, retries={"total_max_attempts": 1}),
 )
 response = client.converse(
     modelId="us.anthropic.claude-sonnet-5-5-v1:0",
@@ -150,7 +150,7 @@ response = client.converse(
 print(response["output"]["message"]["content"][0]["text"])
 ```
 
-用 Codex 時，`modelId` 寫 `openai.gpt-6-sol`。`read_timeout` 要比 Floci 的請求逾時（預設 300 秒）長，不然 boto3 60 秒就放棄並重試，又多開一支 CLI。型號 ID 怎麼換算見 [`../../README.md`](../../README.md)。
+用 Codex 時，`modelId` 寫 `openai.gpt-6-sol`。`read_timeout` 要比 Floci 的請求逾時（預設 300 秒）長，不然 boto3 60 秒就放棄並重試，又多開一支 CLI。不重試要寫 `total_max_attempts: 1`，`max_attempts: 1` 還會再試一次。型號 ID 怎麼換算見 [`../../README.md`](../../README.md)。
 
 ---
 
