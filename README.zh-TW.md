@@ -43,7 +43,27 @@ export FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_COMMAND=/usr/local/bin/agent-cli-adapt
 export FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS=claude        # 或 codex
 ```
 
-Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-home`。SDK 的讀取逾時要設得比 Floci 的請求逾時（預設 300 秒）長；boto3 預設 60 秒就放棄並重試。
+Floci 用逗號切開 `CLI_ARGS`，例如 `codex,--codex-home,/path/to/codex-home`。SDK 的讀取逾時要設得比 Floci 的請求逾時（預設 300 秒）長；boto3 預設 60 秒就放棄並重試，會多開一次 CLI。例如：
+
+```python
+import boto3
+from botocore.config import Config
+
+client = boto3.client(
+    "bedrock-runtime",
+    endpoint_url="http://localhost:4566",
+    region_name="us-east-1",
+    aws_access_key_id="test",  # EXAMPLE: Floci does not check credentials
+    aws_secret_access_key="test",  # EXAMPLE
+    # 比 Floci 的請求逾時長，而且不重試，免得多開一次 CLI。
+    config=Config(read_timeout=330, retries={"total_max_attempts": 1}),
+)
+response = client.converse(
+    modelId="us.anthropic.claude-sonnet-5-5-v1:0",  # with codex: openai.gpt-6-sol
+    messages=[{"role": "user", "content": [{"text": "Say hi in one word."}]}],
+)
+print(response["output"]["message"]["content"][0]["text"])
+```
 
 每個請求的型號 ID 會換算成一個 CLI 型號。轉接器照下面的順序找，用第一個對上的：
 

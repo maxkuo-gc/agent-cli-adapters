@@ -56,7 +56,7 @@ def main() -> int:
     args = parser.parse_args()
     # EXAMPLE: Floci does not check credentials.
     os.environ |= {"AWS_ACCESS_KEY_ID": "test", "AWS_SECRET_ACCESS_KEY": "test", "AWS_DEFAULT_REGION": "us-east-1"}
-    config = Config(read_timeout=330, retries={"max_attempts": 1})
+    config = Config(read_timeout=330, retries={"total_max_attempts": 1})
     failures = 0
 
     model = BedrockModel(

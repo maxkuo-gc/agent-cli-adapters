@@ -40,7 +40,7 @@ def main() -> int:
         aws_access_key_id="test",  # EXAMPLE: Floci does not check credentials
         aws_secret_access_key="test",  # EXAMPLE
         # Above Floci's 300 s request timeout, and no retry that would start the CLI again.
-        config=Config(read_timeout=330, retries={"max_attempts": 1}),
+        config=Config(read_timeout=330, retries={"total_max_attempts": 1}),
     )
     if args.expect_timeout:
         return expect_timeout(client, args.model_id)

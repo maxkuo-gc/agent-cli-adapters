@@ -43,7 +43,27 @@ export FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_COMMAND=/usr/local/bin/agent-cli-adapt
 export FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_ARGS=claude        # or: codex
 ```
 
-Floci splits `CLI_ARGS` on commas, for example `codex,--codex-home,/path/to/codex-home`. Raise your SDK's read timeout above Floci's request timeout (300 seconds by default); boto3 gives up after 60 seconds and retries.
+Floci splits `CLI_ARGS` on commas, for example `codex,--codex-home,/path/to/codex-home`. Raise your SDK's read timeout above Floci's request timeout (300 seconds by default); boto3 gives up after 60 seconds and retries, which starts the CLI again. For example:
+
+```python
+import boto3
+from botocore.config import Config
+
+client = boto3.client(
+    "bedrock-runtime",
+    endpoint_url="http://localhost:4566",
+    region_name="us-east-1",
+    aws_access_key_id="test",  # EXAMPLE: Floci does not check credentials
+    aws_secret_access_key="test",  # EXAMPLE
+    # Above Floci's request timeout, and no retry that would start the CLI again.
+    config=Config(read_timeout=330, retries={"total_max_attempts": 1}),
+)
+response = client.converse(
+    modelId="us.anthropic.claude-sonnet-5-5-v1:0",  # with codex: openai.gpt-6-sol
+    messages=[{"role": "user", "content": [{"text": "Say hi in one word."}]}],
+)
+print(response["output"]["message"]["content"][0]["text"])
+```
 
 Each request's model ID is mapped to a CLI model. The adapter tries these in order and uses the first that matches:
 
