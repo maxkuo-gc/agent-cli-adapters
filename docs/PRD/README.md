@@ -47,7 +47,11 @@ status 寫在 frontmatter，只有五種值：
 由 `scripts/docs-governance-prd.sh` 依每份 PRD 的 status 產生，不要手改。只掃根目錄。
 
 <!-- BEGIN_PRD_DASHBOARD -->
-目前沒有進行中的 PRD。
+### 已確認
+| 日期 | 標題 | 檔案 |
+|---|---|---|
+| 2026-12-23 | 照 Bedrock 處理 inferenceConfig 的 maxTokens 與 stopSequences | [`2026-12-23-max-tokens-stop-sequences.md`](./2026-12-23-max-tokens-stop-sequences.md) |
+
 <!-- END_PRD_DASHBOARD -->
 
 ## 自動化治理
