@@ -140,7 +140,8 @@ func TestBuildWithTools(t *testing.T) {
 			{Name: "get_weather", Description: "Weather", InputSchema: []byte(`{"type":"object"}`)},
 			{Name: strings.Repeat("y", 64), InputSchema: []byte(`{}`)},
 		},
-		Choice: Choice{Required: true, Name: "get_weather"},
+		Choice:    Choice{Required: true, Name: "get_weather"},
+		MaxTokens: DefaultMaxTokens,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Build() =\n%+v\nwant\n%+v", got, want)

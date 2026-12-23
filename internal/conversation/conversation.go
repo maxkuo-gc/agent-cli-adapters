@@ -23,6 +23,10 @@ type Prompt struct {
 	Tools []Tool
 	// Choice is the caller's toolChoice.
 	Choice Choice
+	// MaxTokens is inferenceConfig.maxTokens, or DefaultMaxTokens.
+	MaxTokens int
+	// StopSequences is inferenceConfig.stopSequences; nil when there are none.
+	StopSequences []string
 }
 
 // Message is one message of the conversation.
@@ -44,6 +48,8 @@ type Block struct {
 func (p Prompt) LastText() string { return p.Messages[len(p.Messages)-1].Text() }
 
 // ignoredFields are accepted but have no effect: no CLI has a place for them.
+// inferenceConfig is read by parseInferenceConfig, which ignores the keys
+// other than maxTokens and stopSequences.
 // Every other field except messages, system and toolConfig is rejected,
 // including the ones this version does not support (outputConfig,
 // guardrailConfig, promptVariables) and fields Bedrock may add later.
@@ -75,6 +81,10 @@ func Build(body json.RawMessage, allowTools bool) (Prompt, error) {
 	if err != nil {
 		return Prompt{}, err
 	}
+	maxTokens, stops, err := parseInferenceConfig(fields["inferenceConfig"])
+	if err != nil {
+		return Prompt{}, err
+	}
 	rawMessages, err := splitMessages(fields["messages"])
 	if err != nil {
 		return Prompt{}, err
@@ -93,7 +103,7 @@ func Build(body json.RawMessage, allowTools bool) (Prompt, error) {
 	if err := checkToolHistory(messages, len(tools) > 0); err != nil {
 		return Prompt{}, err
 	}
-	return Prompt{System: system, Messages: messages, Tools: tools, Choice: choice}, nil
+	return Prompt{System: system, Messages: messages, Tools: tools, Choice: choice, MaxTokens: maxTokens, StopSequences: stops}, nil
 }
 
 func checkFields(fields map[string]json.RawMessage, allowTools bool) error {

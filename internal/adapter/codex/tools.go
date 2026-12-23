@@ -157,6 +157,12 @@ func (s *session) toolCall(ctx context.Context, id, name, arguments string) (boo
 		return true, s.fail(ctx, protocol.Errorf(protocol.KindModelError,
 			"%s failed: it called a tool with input that is not a JSON object.", info.DisplayName))
 	}
+	if done, err := s.flush(ctx); done || err != nil {
+		return true, err
+	}
+	if !s.limits.Spend(arguments) {
+		return true, s.fail(ctx, adapter.MaxTokensInToolCall(info))
+	}
 	s.tools.seen[id] = true
 	s.tools.calls++
 	if s.tools.deadline == nil {

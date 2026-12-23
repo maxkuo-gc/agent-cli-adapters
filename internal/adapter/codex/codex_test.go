@@ -106,10 +106,12 @@ func TestConformance(t *testing.T) {
 			conformance.UnknownModel:      fake(t, "unknown-model"),
 			conformance.OtherError:        fake(t, "other-error"),
 			conformance.Hang:              fake(t, "hang"),
+			conformance.Pieces:            fake(t, "pieces"),
 		},
-		Usage:     [2]int{20, 4},
-		ExtraArgs: []string{"--codex-home", t.TempDir()},
-		Received:  received,
+		CutInputTokens: 0,
+		Usage:          [2]int{20, 4},
+		ExtraArgs:      []string{"--codex-home", t.TempDir()},
+		Received:       received,
 	})
 }
 
@@ -562,4 +564,32 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestBudgetAndStopSequencesAroundToolCalls(t *testing.T) {
+	defer codex.SetToolTurnWait(300 * time.Millisecond)()
+	tests := []struct {
+		name            string
+		inferenceConfig map[string]any
+		want            string
+	}{
+		{"held text comes first", map[string]any{"stopSequences": []any{"zzz!"}}, `{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"Let me che"}}}
+{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"ck."}}}
+{"contentBlockStop":{"contentBlockIndex":0}}
+{"contentBlockStart":`},
+		// 20 characters: the text fits, the 17 characters of input do not.
+		{"input over the budget", map[string]any{"maxTokens": 5}, `{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"Let me check."}}}
+{"error":{"kind":"modelError","message":"Codex CLI failed: it reached maxTokens in the middle of a tool call."}}
+`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := conformance.ToolBody("get_weather", "", conformance.TextMessage("user", "Weather in Taipei?"))
+			body["inferenceConfig"] = tt.inferenceConfig
+			r := runTools(t, "text-first", body)
+			if !strings.HasPrefix(r.Stdout, tt.want) {
+				t.Errorf("stdout =\n%s\nwant it to start with\n%s", r.Stdout, tt.want)
+			}
+		})
+	}
 }

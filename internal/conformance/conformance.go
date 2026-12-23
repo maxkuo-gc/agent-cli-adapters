@@ -52,6 +52,11 @@ const (
 	// Hang starts a child process, appends its PID to $HOME/pids, creates
 	// $HOME/started and runs until it is stopped.
 	Hang
+	// Pieces answers with the text pieces in $HOME/pieces, one per line, each
+	// a piece of its own. Then it ends like Answer when $HOME/finish exists,
+	// fails like OtherError when $HOME/fail exists, and otherwise runs until
+	// it is stopped.
+	Pieces
 )
 
 // Suite describes one adapter for the conformance tests.
@@ -65,6 +70,9 @@ type Suite struct {
 	// Usage is the input and output token count the Answer fake reports,
 	// after the adapter's own accounting.
 	Usage [2]int
+	// CutInputTokens is the input token count reported when the adapter cuts
+	// the Pieces fake's answer at a stop sequence.
+	CutInputTokens int
 	// ExtraArgs are added to every run, such as a settings directory flag.
 	ExtraArgs []string
 	// Received returns the system prompt and the messages the fake CLI got, from
@@ -75,7 +83,7 @@ type Suite struct {
 // Run runs the conformance tests for s.
 func Run(t *testing.T, s Suite) {
 	t.Helper()
-	for scenario := Answer; scenario <= Hang; scenario++ {
+	for scenario := Answer; scenario <= Pieces; scenario++ {
 		if s.Fakes[scenario] == "" {
 			t.Fatalf("Suite.Fakes has no fake for scenario %d", scenario)
 		}
@@ -89,6 +97,7 @@ func Run(t *testing.T, s Suite) {
 	t.Run("SIGTERM stops the CLI and its children", func(t *testing.T) { testSIGTERM(t, s) })
 	t.Run("closed stdout stops the CLI", func(t *testing.T) { testClosedStdout(t, s) })
 	t.Run("conversation text stays out of stderr", func(t *testing.T) { testNoContentInStderr(t, s) })
+	t.Run("stop sequences cut the answer", func(t *testing.T) { testStopSequences(t, s) })
 }
 
 // Result is the outcome of one in-process run.

@@ -69,6 +69,12 @@ const (
 
 type messageStop struct {
 	StopReason StopReason `json:"stopReason"`
+	// Fields is set only when a stop sequence ended the answer.
+	Fields *stopFields `json:"additionalModelResponseFields,omitempty"`
+}
+
+type stopFields struct {
+	StopSequence string `json:"stop_sequence"`
 }
 
 type metadata struct {
@@ -163,6 +169,13 @@ func (w *Writer) MessageStop(reason StopReason) error {
 		reason = StopEndTurn
 	}
 	return w.write("messageStop", messageStop{StopReason: reason})
+}
+
+// MessageStopSequence writes the messageStop event for an answer that ended at
+// a stop sequence, naming the sequence. Floci fills InvokeModel's stop_sequence
+// from it; nothing else could tell which of several sequences matched.
+func (w *Writer) MessageStopSequence(sequence string) error {
+	return w.write("messageStop", messageStop{StopReason: StopSequence, Fields: &stopFields{StopSequence: sequence}})
 }
 
 // Metadata writes a metadata event. TotalTokens is computed from the other two.
