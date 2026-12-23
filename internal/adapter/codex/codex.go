@@ -168,7 +168,9 @@ func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Wr
 	req.Logger.LogAttrs(ctx, slog.LevelDebug, "cli_started",
 		slog.String("cli", info.Name), slog.String("cli_model", req.CLIModel),
 		slog.String("operation", req.Call.Operation), slog.String("request_id", req.Call.RequestID))
-	s := &session{adapter: a, req: req, out: out, p: p, started: time.Now(), pending: map[int64]string{}, tools: toolTurn{seen: map[string]bool{}}}
+	s := &session{adapter: a, req: req, out: out, p: p, started: time.Now(), pending: map[int64]string{}, tools: toolTurn{seen: map[string]bool{}},
+		// Codex has no output limit to pass, so the budget is enforced here.
+		limits: adapter.NewLimits(req.Prompt.StopSequences, req.Prompt.MaxTokens)}
 	defer func() {
 		if s.tools.deadline != nil {
 			s.tools.deadline.Stop()
@@ -301,6 +303,7 @@ type session struct {
 
 	threadID string
 	tools    toolTurn
+	limits   *adapter.Limits
 }
 
 type rateLimitWindow struct {
@@ -487,12 +490,12 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 		}
 		// A second agent message in the same turn must not run into the first.
 		if p.ItemID != s.lastItem && s.wroteText {
-			if err := s.out.TextDelta("\n\n"); err != nil {
+			if done, err := s.text(ctx, "\n\n"); done || err != nil {
 				return true, err
 			}
 		}
 		s.lastItem, s.wroteText = p.ItemID, true
-		return false, s.out.TextDelta(p.Delta)
+		return s.text(ctx, p.Delta)
 	case "rawResponseItem/completed":
 		return s.rawItem(ctx, msg.Params)
 	case "rawResponse/completed":
@@ -557,6 +560,9 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 			if s.req.Prompt.Choice.Required {
 				return true, s.fail(ctx, adapter.NoToolCall(info))
 			}
+			if done, err := s.flush(ctx); done || err != nil {
+				return true, err
+			}
 			// turn/completed carries a status but no stop reason (app-server
 			// schema of codex-cli 0.174.0), so it is always end_turn.
 			return true, s.end(ctx, protocol.StopEndTurn)
@@ -577,11 +583,60 @@ func (s *session) notification(ctx context.Context, msg rpcMessage) (bool, error
 	return false, nil
 }
 
+// text writes a piece of answer text through the limits, and reports whether
+// a stop sequence or the budget ended the answer.
+func (s *session) text(ctx context.Context, piece string) (bool, error) {
+	text, end := s.limits.Text(piece)
+	return s.written(ctx, text, end)
+}
+
+// flush writes the text held back for the stop sequences, where the answer
+// text ends, and reports whether a stop sequence waiting in it ended the answer.
+func (s *session) flush(ctx context.Context) (bool, error) {
+	text, end := s.limits.Flush()
+	return s.written(ctx, text, end)
+}
+
+// written writes text and, when end says the adapter cut the answer, its
+// messageStop and metadata. Codex has not reported this turn's usage yet: the
+// input tokens are those of an earlier report, or 0, and the output tokens
+// the adapter's estimate.
+func (s *session) written(ctx context.Context, text string, end adapter.End) (bool, error) {
+	if text != "" {
+		if err := s.out.TextDelta(text); err != nil {
+			return true, err
+		}
+	}
+	var err error
+	switch end {
+	case adapter.EndStopSequence:
+		err = s.out.MessageStopSequence(s.limits.Matched())
+	case adapter.EndMaxTokens:
+		err = s.out.MessageStop(protocol.StopMaxTokens)
+	default:
+		return false, nil
+	}
+	if err != nil {
+		return true, err
+	}
+	input := 0
+	if s.usage != nil {
+		input = s.usage.InputTokens
+	}
+	s.usage = &tokenUsage{InputTokens: input, OutputTokens: s.limits.PrintedTokens()}
+	return true, s.metadata(ctx)
+}
+
 // end writes messageStop, and metadata when the usage is known.
 func (s *session) end(ctx context.Context, reason protocol.StopReason) error {
 	if err := s.out.MessageStop(reason); err != nil {
 		return err
 	}
+	return s.metadata(ctx)
+}
+
+// metadata writes the usage, when it is known.
+func (s *session) metadata(ctx context.Context) error {
 	if s.usage == nil {
 		return nil
 	}

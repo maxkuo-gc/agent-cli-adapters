@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,17 @@ var versionSuffix = regexp.MustCompile(`-v\d+(:\d+)*$`)
 
 // status429 matches 429 as a number of its own, not inside a request ID.
 var status429 = regexp.MustCompile(`(^|[^0-9])429([^0-9]|$)`)
+
+// thinkingAllowance is added to maxTokens in CLAUDE_CODE_MAX_OUTPUT_TOKENS:
+// Claude Code thinks before answering and cannot be told not to, and the
+// thinking counts against its limit. maxTokens counts only what the caller
+// receives, as on Bedrock without thinking, and the adapter enforces it. The
+// value is measured, not derived: docs/spec/protocol.md.
+const thinkingAllowance = 32000
+
+// outputLimitCap is the largest CLAUDE_CODE_MAX_OUTPUT_TOKENS passed: Bedrock's
+// output limit for Claude Sonnet 5.5 and Haiku 5.5.
+const outputLimitCap = 128000
 
 // systemPromptFile is written in the run directory and passed with
 // --system-prompt-file.
@@ -105,6 +117,8 @@ func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Wr
 	if a.configDir != "" {
 		env = append(env, "CLAUDE_CONFIG_DIR="+a.configDir)
 	}
+	// Without it, Claude Code's own limit applies.
+	env = append(env, "CLAUDE_CODE_MAX_OUTPUT_TOKENS="+strconv.Itoa(min(req.Prompt.MaxTokens+thinkingAllowance, outputLimitCap)))
 	path := a.path
 	if path == "" {
 		path = info.Name
@@ -129,7 +143,8 @@ func (a *Adapter) Run(ctx context.Context, req adapter.Request, out *protocol.Wr
 		_, _ = io.WriteString(p.Stdin(), stdin)
 		_ = p.Stdin().Close()
 	}()
-	r := &reader{adapter: a, req: req, out: out, started: time.Now()}
+	// maxTokens counts only what the caller receives; see thinkingAllowance.
+	r := &reader{adapter: a, req: req, out: out, started: time.Now(), limits: adapter.NewLimits(req.Prompt.StopSequences, req.Prompt.MaxTokens)}
 	return r.read(ctx, p)
 }
 
@@ -198,6 +213,11 @@ type streamEvent struct {
 		// StopReason is set on message_delta; null until the message ends.
 		StopReason string `json:"stop_reason"`
 	} `json:"delta"`
+	// Usage is set on message_delta, Message.Usage on message_start.
+	Usage   *resultUsage `json:"usage"`
+	Message struct {
+		Usage *resultUsage `json:"usage"`
+	} `json:"message"`
 	// ContentBlock is set on content_block_start.
 	ContentBlock struct {
 		Type string `json:"type"`
@@ -251,6 +271,11 @@ type reader struct {
 	// toolTurnEnded is true once messageStop was written for tool_use. Only
 	// the usage in the result line is still wanted.
 	toolTurnEnded bool
+
+	limits *adapter.Limits
+	// lastUsage is the usage of the last message_start or message_delta, for
+	// an answer the adapter cuts before Claude Code reports the total.
+	lastUsage *resultUsage
 }
 
 func (r *reader) read(ctx context.Context, p *proc.Process) error {
@@ -337,6 +362,9 @@ func (r *reader) handle(ctx context.Context, p *proc.Process, line []byte, lineN
 				return true, err
 			}
 		}
+		if done, err := r.flush(ctx); done || err != nil {
+			return true, err
+		}
 		return true, r.finish(ctx, l.Usage)
 	}
 	return false, nil
@@ -345,7 +373,14 @@ func (r *reader) handle(ctx context.Context, p *proc.Process, line []byte, lineN
 // handleEvent processes one Anthropic Messages stream event.
 func (r *reader) handleEvent(ctx context.Context, p *proc.Process, e streamEvent) (bool, error) {
 	switch {
+	case e.Type == "message_start":
+		if e.Message.Usage != nil {
+			r.lastUsage = e.Message.Usage
+		}
 	case e.Type == "content_block_start" && e.ContentBlock.Type == "tool_use":
+		if done, err := r.flush(ctx); done || err != nil {
+			return true, err
+		}
 		name, ok := strings.CutPrefix(e.ContentBlock.Name, toolPrefix)
 		if !ok {
 			return true, r.fail(ctx, p, adapter.UnknownTool(info))
@@ -357,6 +392,9 @@ func (r *reader) handleEvent(ctx context.Context, p *proc.Process, e streamEvent
 		r.toolOpen, r.wroteInput = true, false
 		return false, r.out.ToolUseStart(e.ContentBlock.ID, name)
 	case e.Type == "content_block_delta" && e.Delta.Type == "input_json_delta" && r.toolOpen && e.Delta.PartialJSON != "":
+		if !r.limits.Spend(e.Delta.PartialJSON) {
+			return true, r.fail(ctx, p, adapter.MaxTokensInToolCall(info))
+		}
 		r.wroteInput = true
 		return false, r.out.ToolUseInput(e.Delta.PartialJSON)
 	case e.Type == "content_block_stop" && r.toolOpen:
@@ -374,8 +412,29 @@ func (r *reader) handleEvent(ctx context.Context, p *proc.Process, e streamEvent
 			return false, nil
 		}
 		r.wroteText = true
-		return false, r.out.TextDelta(e.Delta.Text)
+		text, end := r.limits.Text(e.Delta.Text)
+		if err := r.text(text); err != nil || end == adapter.EndNone {
+			return false, err
+		}
+		return true, r.cut(ctx, end)
+	case e.Type == "message_delta" && e.Delta.StopReason == "max_tokens":
+		// Claude Code reached its own, looser limit, usually by thinking. It
+		// would now ask again on its own, print more text past the limit and
+		// finally report a failure, so the answer ends here.
+		if r.toolOpen {
+			return true, r.fail(ctx, p, adapter.MaxTokensInToolCall(info))
+		}
+		if done, err := r.flush(ctx); done || err != nil {
+			return true, err
+		}
+		if err := r.out.MessageStop(protocol.StopMaxTokens); err != nil {
+			return true, err
+		}
+		return true, r.metadata(ctx, e.Usage)
 	case e.Type == "message_delta" && e.Delta.StopReason != "":
+		if e.Usage != nil {
+			r.lastUsage = e.Usage
+		}
 		r.stopReason = e.Delta.StopReason
 		if r.stopReason == "tool_use" && r.toolCalls > 0 {
 			r.toolTurnEnded = true
@@ -383,6 +442,43 @@ func (r *reader) handleEvent(ctx context.Context, p *proc.Process, e streamEvent
 		}
 	}
 	return false, nil
+}
+
+// text writes a piece of answer text; an empty piece is not written.
+func (r *reader) text(text string) error {
+	if text == "" {
+		return nil
+	}
+	return r.out.TextDelta(text)
+}
+
+// flush writes the text held back for the stop sequences, where the answer
+// text ends, and reports whether a stop sequence waiting in it ended the answer.
+func (r *reader) flush(ctx context.Context) (bool, error) {
+	text, end := r.limits.Flush()
+	if err := r.text(text); err != nil {
+		return true, err
+	}
+	if end == adapter.EndNone {
+		return false, nil
+	}
+	return true, r.cut(ctx, end)
+}
+
+// cut ends an answer the adapter cut at a stop sequence or at maxTokens.
+// Claude Code has not reported the answer's usage yet, so the output tokens
+// are the adapter's estimate.
+func (r *reader) cut(ctx context.Context, end adapter.End) error {
+	var err error
+	if end == adapter.EndStopSequence {
+		err = r.out.MessageStopSequence(r.limits.Matched())
+	} else {
+		err = r.out.MessageStop(protocol.StopMaxTokens)
+	}
+	if err != nil {
+		return err
+	}
+	return r.metadataWith(ctx, r.lastUsage, r.limits.PrintedTokens())
 }
 
 func toolServerConnected(l streamLine) bool {
@@ -408,16 +504,25 @@ func (r *reader) finish(ctx context.Context, usage *resultUsage) error {
 	return r.metadata(ctx, usage)
 }
 
-// metadata writes the usage of the result line, if it has one.
+// metadata writes the usage Claude Code reported, if it reported any.
 func (r *reader) metadata(ctx context.Context, usage *resultUsage) error {
 	if usage == nil {
 		return nil
 	}
-	input := usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens
+	return r.metadataWith(ctx, usage, usage.OutputTokens)
+}
+
+// metadataWith writes the input tokens of usage, 0 without one, and
+// outputTokens.
+func (r *reader) metadataWith(ctx context.Context, usage *resultUsage, outputTokens int) error {
+	input := 0
+	if usage != nil {
+		input = usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens
+	}
 	r.req.Logger.LogAttrs(ctx, slog.LevelDebug, "cli_finished",
 		slog.String("cli", info.Name), slog.Int64("duration_ms", time.Since(r.started).Milliseconds()),
-		slog.Int("input_tokens", input), slog.Int("output_tokens", usage.OutputTokens))
-	return r.out.Metadata(input, usage.OutputTokens)
+		slog.Int("input_tokens", input), slog.Int("output_tokens", outputTokens))
+	return r.out.Metadata(input, outputTokens)
 }
 
 // converseStopReason maps the stop_reason Claude Code reported. A stream

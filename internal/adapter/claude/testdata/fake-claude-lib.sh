@@ -31,7 +31,7 @@ emit() {
 
 emit_init() {
 	emit '{"type":"system","subtype":"init","cwd":"/tmp/example","session_id":"00000000-0000-0000-0000-000000000000","tools":[],"mcp_servers":[],"model":"claude-example"}'
-	emit '{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_example","role":"assistant","content":[]}}}'
+	emit '{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_example","role":"assistant","content":[],"usage":{"input_tokens":3,"cache_creation_input_tokens":4,"cache_read_input_tokens":5,"output_tokens":1}}}}'
 }
 
 emit_text() {
@@ -44,7 +44,7 @@ emit_text() {
 emit_success() {
 	emit '{"type":"stream_event","event":{"type":"content_block_stop","index":1}}'
 	if [ $# -gt 0 ]; then
-		emit "{\"type\":\"stream_event\",\"event\":{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":$1,\"stop_sequence\":null},\"usage\":{\"output_tokens\":3}}}"
+		emit "{\"type\":\"stream_event\",\"event\":{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":$1,\"stop_sequence\":null},\"usage\":{\"input_tokens\":3,\"cache_creation_input_tokens\":4,\"cache_read_input_tokens\":5,\"output_tokens\":3}}}"
 	fi
 	emit '{"type":"stream_event","event":{"type":"message_stop"}}'
 	emit '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Hello, world"}]}}'

@@ -158,6 +158,13 @@ func UnknownTool(info Info) *protocol.Error {
 	return protocol.Errorf(protocol.KindModelError, "%s failed: it called a tool it was not given.", info.DisplayName)
 }
 
+// MaxTokensInToolCall describes an answer that reached maxTokens while the
+// model was writing a tool call's input, which cannot be returned whole.
+func MaxTokensInToolCall(info Info) *protocol.Error {
+	return protocol.Errorf(protocol.KindModelError,
+		"%s failed: it reached maxTokens in the middle of a tool call.", info.DisplayName)
+}
+
 // CheckToolCall returns the failure for a call to name, or nil when the caller
 // defined that tool and toolChoice allows it.
 func CheckToolCall(info Info, prompt conversation.Prompt, name string) *protocol.Error {

@@ -107,7 +107,9 @@ func TestConformance(t *testing.T) {
 			conformance.UnknownModel:      fake(t, "unknown-model"),
 			conformance.OtherError:        fake(t, "other-error"),
 			conformance.Hang:              fake(t, "hang"),
+			conformance.Pieces:            fake(t, "pieces"),
 		},
+		CutInputTokens: 12,
 		// 3 input + 4 cache creation + 5 cache read, and 3 output.
 		Usage:    [2]int{12, 3},
 		Received: received,
@@ -568,4 +570,108 @@ func TestNoStopReasonMeansEndTurn(t *testing.T) {
 	if strings.Contains(r.Stderr, "cli_stop_reason_unmapped") {
 		t.Errorf("a missing stop reason was logged as unmapped:\n%s", r.Stderr)
 	}
+}
+
+func TestOutputLimitIsPassedToClaudeCode(t *testing.T) {
+	tests := []struct {
+		name            string
+		inferenceConfig map[string]any
+		want            string
+	}{
+		// maxTokens plus room for thinking, which the adapter does not count.
+		{"default", nil, "CLAUDE_CODE_MAX_OUTPUT_TOKENS=36096"},
+		{"maxTokens", map[string]any{"maxTokens": 20}, "CLAUDE_CODE_MAX_OUTPUT_TOKENS=32020"},
+		{"capped", map[string]any{"maxTokens": 120000}, "CLAUDE_CODE_MAX_OUTPUT_TOKENS=128000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := conformance.UserText("", "Hi.")
+			if tt.inferenceConfig != nil {
+				body["inferenceConfig"] = tt.inferenceConfig
+			}
+			r := conformance.Exec(t, conformance.Invocation{
+				Args:  []string{"claude", "--claude-path", fake(t, "answer")},
+				Stdin: conformance.Call(modelID, body),
+			})
+			if r.Code != 0 || !slices.Contains(strings.Split(readFile(t, filepath.Join(r.Home, "env")), "\n"), tt.want) {
+				t.Errorf("exit code %d; the fake's environment does not have %s", r.Code, tt.want)
+			}
+		})
+	}
+}
+
+func TestMaxTokensEndsTheAnswer(t *testing.T) {
+	home := t.TempDir()
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  []string{"claude", "--claude-path", fake(t, "max-tokens")},
+		Stdin: conformance.Call(modelID, map[string]any{"messages": conformance.UserText("", "Hi.")["messages"], "inferenceConfig": map[string]any{"maxTokens": 20}}),
+		Home:  home,
+	})
+	// Claude Code's own retry after the limit (" again") is not printed.
+	want := `{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"Hello"}}}
+{"messageStop":{"stopReason":"max_tokens"}}
+{"metadata":{"usage":{"inputTokens":583,"outputTokens":20,"totalTokens":603}}}
+`
+	if r.Code != 0 || r.Stdout != want {
+		t.Errorf("exit code = %d, stdout =\n%s\nwant\n%s", r.Code, r.Stdout, want)
+	}
+	conformance.AssertStopped(t, home)
+}
+
+func TestMaxTokensInsideAToolCallFails(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "scenario"), []byte("tool"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  []string{"claude", "--claude-path", fake(t, "max-tokens")},
+		Stdin: conformance.Call(modelID, conformance.ToolBody("get_weather", "", conformance.TextMessage("user", "Weather in Taipei?"))),
+		Home:  home,
+	})
+	events := r.Events(t)
+	want := `{"error":{"kind":"modelError","message":"Claude Code failed: it reached maxTokens in the middle of a tool call."}}`
+	if r.Code != 1 || len(events) == 0 || r.Tail(1) != want+"\n" {
+		t.Errorf("exit code = %d, stdout =\n%s", r.Code, r.Stdout)
+	}
+	conformance.AssertStopped(t, home)
+}
+
+func TestHeldTextComesBeforeAToolCall(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "scenario"), []byte("text-first"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body := conformance.ToolBody("get_weather", "", conformance.TextMessage("user", "Weather in Taipei?"))
+	body["inferenceConfig"] = map[string]any{"stopSequences": []any{"zzz!"}}
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  []string{"claude", "--claude-path", fake(t, "tool-use")},
+		Stdin: conformance.Call(modelID, body),
+		Home:  home,
+	})
+	if r.Code != 0 || !strings.HasPrefix(r.Stdout, `{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"Let me che"}}}
+{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"ck."}}}
+{"contentBlockStop":{"contentBlockIndex":0}}
+{"contentBlockStart":`) {
+		t.Errorf("exit code = %d, stdout =\n%s", r.Code, r.Stdout)
+	}
+}
+
+func TestToolInputCountsAgainstMaxTokens(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "scenario"), []byte("text-first"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body := conformance.ToolBody("get_weather", "", conformance.TextMessage("user", "Weather in Taipei?"))
+	// 20 characters: the 13 of text fit, the input after them does not.
+	body["inferenceConfig"] = map[string]any{"maxTokens": 5}
+	r := conformance.Exec(t, conformance.Invocation{
+		Args:  []string{"claude", "--claude-path", fake(t, "tool-use")},
+		Stdin: conformance.Call(modelID, body),
+		Home:  home,
+	})
+	want := `{"error":{"kind":"modelError","message":"Claude Code failed: it reached maxTokens in the middle of a tool call."}}` + "\n"
+	if r.Code != 1 || !strings.HasPrefix(r.Stdout, `{"contentBlockDelta":{"contentBlockIndex":0,"delta":{"text":"Let me check."}}}`) || r.Tail(1) != want {
+		t.Errorf("exit code = %d, stdout =\n%s", r.Code, r.Stdout)
+	}
+	conformance.AssertStopped(t, home)
 }
