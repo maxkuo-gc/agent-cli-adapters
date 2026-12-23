@@ -119,11 +119,13 @@ stdout 一行一個 JSON，依 `type` 處理：
 
 | 行 | 轉接器的動作 |
 |---|---|
-| `stream_event`，`event.type` 是 `content_block_delta`、`event.delta.type` 是 `text_delta` | 把 `event.delta.text` 印成一個 `contentBlockDelta` |
+| `stream_event`，`event.type` 是 `content_block_delta`、`event.delta.type` 是 `text_delta` | 把 `event.delta.text` 印成一個 `contentBlockDelta`。有停止字串時先比對，見 [`protocol.md`](./protocol.md)〈輸出上限與停止字串〉 `[待實作: 2026-12-23-max-tokens-stop-sequences]` |
+| `stream_event`，`event.type` 是 `message_start` `[待實作: 2026-12-23-max-tokens-stop-sequences]` | 不印，記下 `event.message.usage`，停止字串截斷時用 |
+| `stream_event`，`event.type` 是 `message_delta`、`event.delta.stop_reason` 是 `max_tokens`，第一則 `[待實作: 2026-12-23-max-tokens-stop-sequences]` | Claude Code 自己的上限先到了。印出保留的文字，印 `messageStop`（`max_tokens`）與 `metadata`（`event.usage`，加總方式同 result 行），結束。不等 result 行，見〈停止原因怎麼換算〉。這時有工具區塊還沒結束：`modelError`：`Claude Code failed: it reached maxTokens in the middle of a tool call.` |
 | `stream_event`，`event.type` 是 `message_delta`、`event.delta.stop_reason` 不是 `null` | 不印，記下 `stop_reason`，有好幾則時用最後一則（〈停止原因怎麼換算〉） |
 | 其他 `stream_event` | 不印。包括 `message_start`、`content_block_start`、`content_block_stop`、`message_stop`，以及 `delta.type` 是 `thinking_delta`、`signature_delta` 的 `content_block_delta` |
 | `stream_event`，`event.type` 是 `content_block_start`、`content_block.type` 是 `tool_use` | 印 `contentBlockStart`：`toolUseId` 是 `content_block.id`，`name` 是去掉 `mcp__t__` 的名稱。名稱不是呼叫端的工具時回 `modelError`（[`protocol.md`](./protocol.md)〈錯誤種類怎麼選〉），結束 |
-| 工具區塊裡的 `content_block_delta`，`delta.type` 是 `input_json_delta` | `partial_json` 不是空字串就印成一段參數 |
+| 工具區塊裡的 `content_block_delta`，`delta.type` 是 `input_json_delta` | `partial_json` 不是空字串就印成一段參數。算進 `maxTokens` 的預算，超過時回 `modelError`（[`protocol.md`](./protocol.md)〈輸出上限與停止字串〉） `[待實作: 2026-12-23-max-tokens-stop-sequences]` |
 | 工具區塊的 `content_block_stop` | 一段參數都沒印過就先印 `{}`，再印 `contentBlockStop` |
 | 印過工具區塊之後，`message_delta` 的 `stop_reason` 是 `tool_use` | 印 `messageStop`。之後只等 `result` 行，其他的行都不看 |
 | 已經因為 `tool_use` 印過 `messageStop` 之後的 `result`，不管 `is_error` | 印 `metadata` 的用量，結束。這時的 result 行是 `is_error: true`、`subtype: error_max_turns`，是 `--max-turns 1` 的正常結果，沒有多呼叫一次模型（2.1.329 與 2.1.337 實測）。模型的回應在 `message_delta` 就完整了，所以這一行說什麼都不改變結果。stdout 先關閉時不印 `metadata`，照樣算成功 |
@@ -163,6 +165,19 @@ stdout 一行一個 JSON，依 `type` 處理：
 *  **`tool_use` 只在有呼叫端的工具時出現**：轉接器用 `--tools ""` 關掉 Claude Code 自己的工具。
 *  **`stop_sequence` 不會出現**：Claude Code 沒有參數可以交停止字串，`inferenceConfig.stopSequences` 照收不用。
 *  **到了輸出長度上限是失敗，不是 `max_tokens`**：Claude Code 2.1.337 實測（用環境變數把上限設成 60 個 token），`message_delta` 帶 `max_tokens`，但 Claude Code 會自己接著重試，共 4 次，最後 result 行 `is_error` 為 true。呼叫端先收到部分文字，再收到 `modelError`。
+
+以下為目標行為：`[待實作: 2026-12-23-max-tokens-stop-sequences]`
+
+*  **`stop_sequence` 由轉接器回報**：Claude Code 沒有參數可以交停止字串，轉接器自己在文字裡比對（[`protocol.md`](./protocol.md)〈輸出上限與停止字串〉）。Claude Code 自己回報的 `stop_sequence` 照上表換算，實際上不會出現。
+*  **`maxTokens` 由轉接器數**：轉接器數印出的文字與工具參數，到 `maxTokens` 就截斷（[`protocol.md`](./protocol.md)〈輸出上限與停止字串〉）。交給 Claude Code 的 `CLAUDE_CODE_MAX_OUTPUT_TOKENS` 多留 32000 給思考，所以 Claude Code 自己回 `max_tokens` 只在思考特別長時發生。
+*  **Claude Code 自己到了上限也是 `max_tokens`**：轉接器在第一則 `stop_reason` 是 `max_tokens` 的 `message_delta` 就結束，不等 result 行：Claude Code 之後會自己接著重試，每次印出更多超過上限的文字，最後 result 行 `is_error` 為 true（2.1.329 實測，上限 20 與 1 都重試到第 4 次）。這則 `message_delta` 帶完整的 `usage`，`output_tokens` 等於上限（2.1.329 實測）。
+*  **`CLAUDE_CODE_MAX_OUTPUT_TOKENS` 的範圍**：1 有作用（2.1.329 實測，回答 1 個 token 就停）；64000 也照用，一個長文回答輸出 18994 個 token 後 `end_turn`（2.1.329 實測）。Claude Code 的程式碼會把它壓到型號的上限，壓到多少沒有量（靜態查核）。
+
+> **思考關不掉，而且算在 Claude Code 的上限裡：上限只留給回答的話，長的回答會在思考時就用完，回 `max_tokens` 與空的文字。** 2.1.329 實測，簡單的問題不思考；請它寫 6000 字的長文、上限 4096 時，思考用掉 4095 個 token，文字是空的；上限 64000 時思考 4129 個 token。`MAX_THINKING_TOKENS=0` 與 `CLAUDE_CODE_DISABLE_THINKING=1` 都關不掉（各一次，思考 3404 與 4096 個 token）。所以上限多留 32000，見 [`protocol.md`](./protocol.md)〈輸出上限與停止字串〉。
+
+*  **32000 是量出來的餘裕，不是推導出來的上界**：依據只有 Claude Code 2.1.329 寫一篇長文的一次實測（思考 4129 個 token，約 7 倍餘裕）。更長的思考仍可能先用完上限，這時照上面回 `max_tokens`。
+*  **`maxTokens` 不再限制思考**：Claude Code 每個請求最多可以思考約 32000 個 token，呼叫端設小的 `maxTokens` 也一樣，所以等待時間與訂閱用量可能比 `maxTokens` 看起來的多。
+*  **128000 只對 Claude Sonnet 5.5 與 Haiku 5.5 量過**：它是 Bedrock 對這兩個型號回的輸出上限；其他型號的上限沒有量，Claude Code 會再壓到它自己的型號上限（靜態查核）。
 
 ### 失敗怎麼分類
 
@@ -220,6 +235,10 @@ type streamEvent struct {
 		Text       string `json:"text"`
 		StopReason string `json:"stop_reason"` // message_delta only; null decodes as ""
 	} `json:"delta"`
+	Usage   *resultUsage `json:"usage,omitempty"` // message_delta only
+	Message *struct {
+		Usage *resultUsage `json:"usage,omitempty"`
+	} `json:"message,omitempty"` // message_start only
 }
 
 type resultUsage struct {

@@ -96,6 +96,7 @@ sequenceDiagram
 | 4 | `modelId` 是非空字串，`request` 是 JSON 物件 | `The request is missing modelId or request.` |
 | 5 | Converse body 沒有不支援的欄位（見下表）；`system` 是區塊的陣列；每個區塊是物件、`text` 是字串 | `<欄位路徑> is not supported by agent-cli-adapters yet.`；`system is not a list of system blocks.`；`<區塊路徑> is not a valid content block.` |
 | 5a | `toolConfig` 合格，見〈呼叫端的工具〉 | 見那一節 |
+| 5b | `inferenceConfig` 合格，見〈輸出上限與停止字串〉 `[待實作: 2026-12-23-max-tokens-stop-sequences]` | 見那一節 |
 | 6 | `messages` 是非空的陣列 | `The request has no messages.` |
 | 7 | 每則訊息是物件、`content` 是陣列，`role` 是 `user` 或 `assistant`，從第一則開始檢查 | `messages[<i>] is not a valid message.`；`messages[<i>].role must be user or assistant.` |
 | 8 | 最後一則的 `role` 是 `user` | `The last message must come from the user.` |
@@ -114,6 +115,8 @@ sequenceDiagram
 | `system` 的區塊 | 區塊裡 `text` 與 `cachePoint` 以外的 key |
 
 照收但不做任何事的欄位：`messages`、`system` 以外，只有 `inferenceConfig`、`requestMetadata`、`performanceConfig`、`serviceTier`、`additionalModelResponseFieldPaths`。區塊裡的 `cachePoint` 也照收（CLI 自己管快取）。`inferenceConfig` 的 `maxTokens`、`stopSequences`、`temperature`、`topP` 都沒有交給 CLI 的地方，回答不會被截斷。
+
+以下為目標行為：`[待實作: 2026-12-23-max-tokens-stop-sequences]`：`inferenceConfig` 的 `maxTokens` 與 `stopSequences` 照〈輸出上限與停止字串〉處理；`temperature`、`topP` 與其他 key 照收不用，兩支 CLI 都沒有交的地方。
 
 `toolConfig`、`toolUse`、`toolResult` 的規則見〈呼叫端的工具〉。
 
@@ -185,6 +188,72 @@ sequenceDiagram
 | `toolResult.content` | 一段文字：各個 `text` 原樣、`json` 用原本的 JSON 文字，中間用換行接起來。空陣列是空字串 |
 | `toolUse.input` | 原本的 JSON，key 的順序不變 |
 | 工具歷史 | 跟文字的歷史一起重播，見〈對話怎麼交給 CLI〉 |
+
+### 輸出上限與停止字串 `[待實作: 2026-12-23-max-tokens-stop-sequences]`
+
+這一節處理 Converse body 的 `inferenceConfig.maxTokens` 與 `inferenceConfig.stopSequences`，行為照 Bedrock 在 Claude Sonnet 5.5 與 Haiku 5.5 上的實測（2026-12-23）。`<n>` 是 `maxTokens`，沒帶或是 `null` 時是 `4096`：Bedrock 沒帶 `maxTokens` 時也在 4096 個輸出 token 停下，回 `max_tokens`。
+
+#### inferenceConfig 怎麼檢查
+
+在〈轉接請求怎麼讀、怎麼檢查〉的第 5b 步，由上往下，遇到第一個不過的就停，印 `validation`，不啟動 CLI：
+
+| 情況 | 訊息 |
+|---|---|
+| `inferenceConfig` 不是物件；`maxTokens` 不是整數；`stopSequences` 不是字串陣列 | `inferenceConfig is not a valid inference configuration.` |
+| `maxTokens` 小於 1 | `1 validation error detected: Value '<maxTokens>' at 'inferenceConfig.maxTokens' failed to satisfy constraint: Member must have value greater than or equal to 1` |
+| `stopSequences` 裡有空字串 | `1 validation error detected: Value '[]' at 'inferenceConfig.stopSequences' failed to satisfy constraint: Member must satisfy constraint: [Member must have length greater than or equal to 1]` |
+| `stopSequences` 裡有只含空白的字串 | `The stop sequence value at inferenceConfig.stopSequences.<i> is blank. Try again with a non blank stop sequence.`，`<i>` 從 0 起算 |
+
+*  `inferenceConfig`、`maxTokens`、`stopSequences` 是 `null` 時當成沒帶。`stopSequences` 是空陣列時沒有停止字串。`temperature`、`topP` 與不認得的 key 照收不用。
+*  空字串與空白的字串都有時，回排在前面的那個。後三列是 Bedrock 的原文，只量過 `maxTokens` 是 0、清單只有一個 `""` 或一個 `" "` 的情況；負數與清單裡還有其他字串時的寫法照同一句（未驗證）。
+*  `maxTokens` 超過型號的上限、停止字串的個數，這一版不檢查（Bedrock 對前者回 `The maximum tokens you requested exceeds the model limit of 128000. ...`）。
+
+#### 輸出上限
+
+`<n>` 只算呼叫端收到的東西：文字與工具參數，跟 Bedrock 沒帶 `thinking` 時一樣。兩支 CLI 都由轉接器用〈token 估計〉數已印出的文字與工具參數，到 `<n>` 就截斷：這一段文字只印到預算為止；印 `messageStop`（`max_tokens`）與 `metadata`；結束 CLI 程序群組，結束碼 0。工具參數會超過預算時不印那一段，回 `modelError`：`<CLI 名稱> failed: it reached maxTokens in the middle of a tool call.`。呼叫端這時會先看到一個已經開始的工具區塊（`contentBlockStart`，可能還有幾段參數），接著是錯誤：這是刻意跟 Bedrock 不同的地方。Bedrock 推測是回 `max_tokens` 與一段不完整的工具參數（未驗證），但 Floci 的 Converse 要求工具參數接起來是一個 JSON 物件，不完整的參數會讓整個回應變成協定錯誤。
+
+| CLI | 交給 CLI 的上限 |
+|---|---|
+| Claude Code | 子程序的 `CLAUDE_CODE_MAX_OUTPUT_TOKENS` 是 `<n>` 加 32000，最多 128000。多的部分留給思考，這兩個數字怎麼來的見 [`claude.md`](./claude.md)〈停止原因怎麼換算〉；Claude Code 還是先到這個上限時，照那裡回 `max_tokens` |
+| Codex | 沒有。Codex 沒有輸出上限的設定（codex-cli 0.173.0 的 `--help`、設定鍵名與 app-server 的 JSON schema 都沒有，靜態查核） |
+
+> **Claude Code 的思考關不掉，而且算在它自己的上限裡：只把 `<n>` 交給 Claude Code 的話，長的回答會在思考時就用完上限，回 `max_tokens` 與空的文字，沒有任何錯誤。** 2.1.329 實測，上限 4096 時思考用掉 4095 個 token；`MAX_THINKING_TOKENS=0`、`CLAUDE_CODE_DISABLE_THINKING=1` 都關不掉。所以 32000 留給思考，理由與限制見 [`claude.md`](./claude.md)〈停止原因怎麼換算〉。
+
+#### 停止字串
+
+有 `stopSequences` 時，轉接器在印出文字之前比對，兩支 CLI 都一樣，因為兩支都沒有交停止字串的地方：
+
+1. CLI 給出的每一段文字接在保留的文字後面，從頭找每個停止字串第一次出現的位置。
+2. 沒有匹配：印出除了最後 `L-1` 個字元以外的部分，`L` 是最長的停止字串的字元數（Unicode code point）。留下的字元等下一段，因為一個停止字串可能被切在兩段之間。
+3. 有匹配：用開始位置最前面的那個；同一個位置開始的有好幾個時用最長的，跟清單順序無關。還有一個會贏的停止字串只收到開頭時（文字的結尾，從匹配的位置或更前面算起，是某個停止字串的開頭，而且它開始得更早，或一樣早但更長），先不切，照第 2 步保留，等下一段再比。例如清單是 `["xyz", "y"]`、先收到 `xy` 時還不能切在 `y`，下一段是 `z` 就切在 `xyz`、什麼都不印。文字結束（工具區塊開始、CLI 正常結束、Claude Code 到了自己的上限）時不再等，用已經完整的那個匹配。匹配之前的文字（不是空字串時）印成 `contentBlockDelta`，接著印 `messageStop`，`stopReason` 是 `stop_sequence`、`additionalModelResponseFields.stop_sequence` 是匹配到的停止字串，再印 `metadata`，最後結束 CLI 程序群組，結束碼 0。停止字串與它後面的文字都不印。
+
+| 情況 | 轉接器的動作 |
+|---|---|
+| CLI 正常結束 | 保留的文字裡有還在等的匹配時照第 3 步切；沒有就印出保留的文字，再照原本的方式印 `messageStop` 與 `metadata`，不帶 `additionalModelResponseFields` |
+| 先到了輸出上限 | 保留的文字照上限印出，`max_tokens`。只比對預算以內的文字 |
+| 工具區塊開始 | 保留的文字裡有還在等的匹配時照第 3 步切，不印工具區塊；沒有就先印出保留的文字，再印工具區塊。工具參數不比對 |
+| CLI 回報失敗 | 保留的文字不印，照〈錯誤種類怎麼選〉印錯誤事件 |
+| `toolChoice` 是 `any` 或 `tool` | 文字本來就不印（〈強制用工具〉），也不比對 |
+
+Bedrock 實測：清單是 `["a ###", "###"]`、文字是 `alpha ### beta` 時，回答是 `alph`、回報 `a ###`；清單是 `["##", "###"]`、`["###", "##"]` 或 `["#", "###"]` 時，回答都是 `alpha `、回報 `###`。Converse 與 InvokeModel 一致。
+
+> **`additionalModelResponseFields.stop_sequence` 只有轉接器知道：Floci 從截斷後的文字推不出是哪一個匹配，少了它，InvokeModel 的 `stop_sequence` 會是 `null`，而且不會有任何錯誤。** Floci 把這個欄位填進 InvokeModel 的 `stop_sequence`；AWS 的 Converse 不回這個欄位，Floci 那邊另有變更把它從 Converse 與 ConverseStream 的回應拿掉，那個變更上線前，Converse 的呼叫端會在回應裡看到它。
+
+#### 截斷時的用量
+
+轉接器自己截斷時先印事件，再結束 CLI 程序群組。Floci 在 `metadata` 之後等指令 2 秒，結束程序群組最多 1.5 秒（〈收到 SIGTERM 或 stdout 寫不出去時〉）。這時 CLI 還沒回報這一輪的總用量，`metadata` 照下表填：
+
+| 情況 | `inputTokens` | `outputTokens` |
+|---|---|---|
+| Claude Code 到了自己的上限 | 那則 `message_delta` 的 `usage`，加總方式同 result 行 | 同左的 `output_tokens`，含思考 |
+| Claude Code，轉接器的預算或停止字串截斷 | 最後一則 `message_start` 或 `message_delta` 的 `usage`，加總方式同 result 行；都沒有時是 0 | 印出的文字與工具參數照〈token 估計〉換算；到了預算時就是 `<n>` |
+| Codex，轉接器的預算或停止字串截斷 | 這一輪之前收過的 `thread/tokenUsage/updated` 的 `inputTokens`；Codex 通常在 turn 結束時才送，所以實際上多半是 0 | 同上一列 |
+
+**這些數字不是 CLI 實際用掉的量：模型在切點之後已經產生的 token、兩支 CLI 的思考 token 都算進訂閱用量，但不在 `metadata` 裡。** Claude Code 回答前可能先思考數千個 token（上面的實測是 4129）。 CLI 正常結束時照原本的方式用 CLI 回報的用量。
+
+#### token 估計
+
+字元數（Unicode code point）除以 4，無條件進位。4 是 OpenAI 對英文文字的經驗值；中文、日文的一個字通常不只 0.25 個 token，所以這類文字會被低估，轉接器會比 `<n>` 多印一些才截斷。不用 tokenizer：Claude 的 tokenizer 沒有公開，Codex 的型號在 Bedrock 上沒有對應，算得再準也對不上 Bedrock 的數字。
 
 ### 型號 ID 怎麼換算
 
@@ -283,6 +352,7 @@ stdout 只印事件，一行一個 JSON 物件，**每印一行就整行寫出�
 | CLI 給出一段回答文字 | `{"contentBlockDelta": {"contentBlockIndex": <n>, "delta": {"text": "<這一段>"}}}` |
 | 模型呼叫一個呼叫端的工具 | `{"contentBlockStart": {"contentBlockIndex": <n>, "start": {"toolUse": {"toolUseId": "<id>", "name": "<name>"}}}}`；參數一段或好幾段的 `{"contentBlockDelta": {"contentBlockIndex": <n>, "delta": {"toolUse": {"input": "<JSON 的片段>"}}}}`；`{"contentBlockStop": {"contentBlockIndex": <n>}}` |
 | CLI 正常結束 | `{"messageStop": {"stopReason": "<停止原因>"}}`，見〈停止原因〉 |
+| 碰到停止字串 `[待實作: 2026-12-23-max-tokens-stop-sequences]` | `{"messageStop": {"stopReason": "stop_sequence", "additionalModelResponseFields": {"stop_sequence": "<匹配到的停止字串>"}}}`，見〈輸出上限與停止字串〉 |
 | CLI 回報了用量，在 `messageStop` 之後 | `{"metadata": {"usage": {"inputTokens": <n>, "outputTokens": <n>, "totalTokens": <n>}}}` |
 | 失敗 | `{"error": {"kind": "<錯誤種類>", "message": "<訊息>"}}`，見〈錯誤種類怎麼選〉 |
 
@@ -299,8 +369,8 @@ stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log �
 | `stopReason` | 意思 | 從哪裡來 |
 |---|---|---|
 | `end_turn` | 回答講完了 | Claude Code 的 `end_turn`；Codex 正常結束的 turn；CLI 沒給停止原因時 |
-| `max_tokens` | 到了輸出長度上限，回答被截斷 | Claude Code 的 `max_tokens` |
-| `stop_sequence` | 碰到停止字串 | Claude Code 的 `stop_sequence` |
+| `max_tokens` | 到了輸出長度上限，回答被截斷 | Claude Code 的 `max_tokens`；轉接器估計的預算用完（兩支 CLI） `[待實作: 2026-12-23-max-tokens-stop-sequences]` |
+| `stop_sequence` | 碰到停止字串 | Claude Code 的 `stop_sequence`；轉接器在文字裡找到停止字串 `[待實作: 2026-12-23-max-tokens-stop-sequences]` |
 | `tool_use` | 模型要呼叫工具 | Claude Code 的 `tool_use`；Codex 這一輪有工具呼叫時 |
 | `content_filtered` | 模型拒絕回答 | Claude Code 的 `refusal` |
 | `model_context_window_exceeded` | 輸入加輸出超過型號的 context window | Claude Code 的 `model_context_window_exceeded` |
@@ -359,6 +429,7 @@ CLI 的環境變數從空的開始組，只放下表的變數，不從轉接器�
 | `PATH`、`HOME`、`USER`、`LOGNAME`、`LANG`、`TMPDIR`、`TZ`，以及 `LC_` 開頭的 | 轉接器自己的環境，有才放 |
 | `CLAUDE_CONFIG_DIR` | `--claude-config-dir`，只給 `claude` |
 | `DISABLE_AUTO_COMPACT` | 固定是 `1`，只給 `claude`，而且只在有歷史時，見 [`claude.md`](./claude.md)〈歷史怎麼交給 Claude Code〉 |
+| `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | `inferenceConfig.maxTokens`（沒帶時 `4096`）加 32000，最多 128000，只給 `claude`，見〈輸出上限與停止字串〉 `[待實作: 2026-12-23-max-tokens-stop-sequences]` |
 | `CODEX_HOME` | `--codex-home` 或預設的 `$HOME/.codex`，只給 `codex` |
 
 > **`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 這類變數不能傳給 CLI：環境裡有它們時，CLI 會改用 API key 照用量計費，而不是用訂閱，而且回答照常成功，不會有任何提示。** 從 Floci 執行時這些變數本來就不在（Floci 也用放行清單），但直接執行轉接器時可能在。
@@ -467,6 +538,10 @@ type ContentBlockStop struct {
 
 type MessageStop struct {
 	StopReason string `json:"stopReason"` // a Converse stop reason; end_turn when the CLI gives none
+	// Only when a stop sequence cut the answer; absent otherwise.
+	AdditionalModelResponseFields *struct {
+		StopSequence string `json:"stop_sequence"` // the sequence that matched
+	} `json:"additionalModelResponseFields,omitempty"`
 }
 
 type Metadata struct {

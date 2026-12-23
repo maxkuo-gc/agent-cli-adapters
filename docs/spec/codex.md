@@ -144,6 +144,7 @@ Converse body 有 `toolConfig` 時，`thread/start` 多兩個欄位：
 | 通知 | 轉接器的動作 |
 |---|---|
 | `item/agentMessage/delta` | `params.delta` 印成一個 `contentBlockDelta`。`params.itemId` 跟上一段不同、而且已經印過文字時，先印一段 `"\n\n"`，避免兩則訊息黏在一起 |
+| 同上，以下為目標行為 `[待實作: 2026-12-23-max-tokens-stop-sequences]` | 印之前（含 `"\n\n"`）先照 [`protocol.md`](./protocol.md)〈輸出上限與停止字串〉比對停止字串、數預算；碰到停止字串或到了預算就印 `messageStop` 與 `metadata`，結束 |
 | `thread/tokenUsage/updated` | 記下 `params.tokenUsage.last` 的 `inputTokens` 與 `outputTokens`；沒有 `last` 時保留上一次記的 |
 | `account/rateLimits/updated` | 看 `params.rateLimits` 的 `primary` 與 `secondary` 兩個額度視窗，`usedPercent` 到 100 的那些取最晚的 `resetsAt`，額度用完時寫進訊息；沒有用完的視窗就不寫時間（欄位意義未驗證，沒有真的用完過） |
 | `error`，`params.willRetry` 是 true | 照〈失敗怎麼分類〉看是不是未登入，是就印錯誤事件、結束；不是就繼續等，app-server 會自己重試 |
@@ -158,7 +159,7 @@ Converse body 有 `toolConfig` 時，`thread/start` 多兩個欄位：
 
 | 通知或請求 | 轉接器的動作 |
 |---|---|
-| `rawResponseItem/completed`，`params.item.type` 是 `function_call`，`call_id` 不是重播進去的 | 印一個工具區塊：`toolUseId` 是 `call_id`，參數是 `arguments`（一段字串）原樣的一段。`name` 不合（[`protocol.md`](./protocol.md)〈錯誤種類怎麼選〉），或 `arguments` 不是 JSON 物件（`Codex CLI failed: it called a tool with input that is not a JSON object.`）時回 `modelError`，結束 |
+| `rawResponseItem/completed`，`params.item.type` 是 `function_call`，`call_id` 不是重播進去的 | 先印出停止字串比對保留的文字 `[待實作: 2026-12-23-max-tokens-stop-sequences]`，再印一個工具區塊：`toolUseId` 是 `call_id`，參數是 `arguments`（一段字串）原樣的一段。`name` 不合（[`protocol.md`](./protocol.md)〈錯誤種類怎麼選〉），或 `arguments` 不是 JSON 物件（`Codex CLI failed: it called a tool with input that is not a JSON object.`）時回 `modelError`，結束 |
 | 印過工具區塊之後的 `rawResponse/completed` | 印 `messageStop`（`tool_use`），用 `params.usage` 的 `inputTokens` 與 `outputTokens` 印 `metadata`，馬上結束，不送 `turn/interrupt`。不等 `turn/completed`：Codex 在等工具的結果，不會送 |
 | app-server 送來的 `item/tool/call` 請求 | 不回應。同一個 `callId` 已經印過就不理會；沒印過代表這版 Codex 不送原始事件，用 `tool`、`arguments`（這裡是 JSON 值，不是字串）、`callId` 印這一個工具區塊與 `messageStop`，馬上結束，並記一筆 `codex_raw_events_missing`。名稱與參數的檢查同第一列 |
 | 離最後一個印出的工具區塊 10 秒，還沒有 `rawResponse/completed` | 印 `messageStop`（`tool_use`），不印 `metadata`，結束 |
