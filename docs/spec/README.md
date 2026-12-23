@@ -34,10 +34,10 @@ spec 同時寫已上線的行為與已定案、還沒做的行為。還沒做的
 <!-- BEGIN_SPEC_DASHBOARD -->
 | 領域檔案 | 標題 | 施工中的 PRD |
 |---|---|---|
-| [`claude.md`](./claude.md) | Claude Code 轉接器 | 無 |
-| [`codex.md`](./codex.md) | Codex 轉接器 | 無 |
+| [`claude.md`](./claude.md) | Claude Code 轉接器 | [`2026-12-23-max-tokens-stop-sequences`](../PRD/2026-12-23-max-tokens-stop-sequences.md) |
+| [`codex.md`](./codex.md) | Codex 轉接器 | [`2026-12-23-max-tokens-stop-sequences`](../PRD/2026-12-23-max-tokens-stop-sequences.md) |
 | [`container.md`](./container.md) | 容器 image | 無 |
-| [`protocol.md`](./protocol.md) | 協定處理 | 無 |
+| [`protocol.md`](./protocol.md) | 協定處理 | [`2026-12-23-max-tokens-stop-sequences`](../PRD/2026-12-23-max-tokens-stop-sequences.md) |
 | [`release.md`](./release.md) | 建置與發版 | 無 |
 <!-- END_SPEC_DASHBOARD -->
 
