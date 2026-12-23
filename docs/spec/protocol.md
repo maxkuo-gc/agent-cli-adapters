@@ -117,7 +117,10 @@ sequenceDiagram
 
 `toolConfig`、`toolUse`、`toolResult` 的規則見〈呼叫端的工具〉。
 
-*  **`guardrailConfig` 擋下而不忽略**：忽略的話，呼叫端會以為內容有經過 guardrail 過濾。
+*  **`guardrailConfig` 擋下而不忽略**：guardrail 由 Floci 套用，轉接器不套用。轉接器收到 `guardrailConfig`，代表這個請求沒有經過 guardrail，忽略它的話，呼叫端會以為內容有經過 guardrail 過濾。
+    *  Floci 開了 guardrail（`FLOCI_SERVICES_BEDROCK_RUNTIME_GUARDRAILS_ENABLED=true`）時，在 CLI 回答之前檢查輸入、之後檢查回答，交給轉接器的 Converse body 不帶 `guardrailConfig`，`guardContent` 區塊也換成一般的 `text` 區塊，見 Floci 文件的 [Guardrails on Converse and ConverseStream](https://github.com/floci-io/floci/blob/main/docs/services/bedrock-runtime.md#guardrails-on-converse-and-conversestream)。
+    *  InvokeModel 的 guardrail 寫在標頭裡，Floci 把 InvokeModel 轉成 Converse 時不會產生 `guardrailConfig`。
+    *  所以會收到 `guardrailConfig` 的只有兩種情況：Floci 沒開 guardrail（預設），或是直接執行轉接器。
 *  **不認得的欄位也擋下**：Bedrock 之後新增的欄位可能改變回答的意思，照收不理會讓呼叫端以為它生效了。
 
 ### 對話怎麼交給 CLI
@@ -304,7 +307,7 @@ stdout 除了事件**不得（MUST NOT）** 有任何其他內容，包括 log �
 | `tool_use` | 模型要呼叫工具 | Claude Code 的 `tool_use`；Codex 這一輪有工具呼叫時 |
 | `content_filtered` | 模型拒絕回答 | Claude Code 的 `refusal` |
 | `model_context_window_exceeded` | 輸入加輸出超過型號的 context window | Claude Code 的 `model_context_window_exceeded` |
-| `guardrail_intervened` | guardrail 擋下 | 不會出現：Converse body 帶 `guardrailConfig` 時轉接器直接回錯誤 |
+| `guardrail_intervened` | guardrail 擋下 | 轉接器不會回傳：guardrail 擋下時由 Floci 回這個值，轉接器收到 `guardrailConfig` 則直接回錯誤 |
 
 各 CLI 怎麼換算見 [`claude.md`](./claude.md)〈停止原因怎麼換算〉與 [`codex.md`](./codex.md)〈通知怎麼轉成事件〉。
 
